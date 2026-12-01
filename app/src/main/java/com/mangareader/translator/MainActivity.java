@@ -1,4 +1,5 @@
 import android.view.View;
+
 package com.mangareader.translator;
 
 import android.app.Activity;
