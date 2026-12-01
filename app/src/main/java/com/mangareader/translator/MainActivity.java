@@ -1,7 +1,5 @@
 package com.mangareader.translator;
 
-package com.mangareader.translator;
-
 import android.app.Activity;
 import android.os.Bundle;
 import android.content.Intent;
