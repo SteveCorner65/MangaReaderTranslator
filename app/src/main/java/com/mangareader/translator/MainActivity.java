@@ -47,11 +47,15 @@ public class MainActivity extends Activity {
         urlInput.setHintTextColor(Color.GRAY);
         urlInput.setBackgroundColor(Color.WHITE);
         root.addView(urlInput);
-
+Button openButton = new Button(this);
+openButton.setText("فتح الفصل من الرابط");
+root.addView(openButton);
         Button openButton = new Button(this);
         openButton.setText("فتح الفصل من الرابط");
         root.addView(openButton);
-
+Button extractButton = new Button(this);
+extractButton.setText("استخراج صور الفصل");
+root.addView(extractButton);
         Button chooseButton = new Button(this);
         chooseButton.setText("اختيار صورة من الهاتف");
         root.addView(chooseButton);
@@ -88,6 +92,7 @@ public class MainActivity extends Activity {
         ));
 
         openButton.setOnClickListener(v -> openChapter());
+       extractButton.setOnClickListener(v -> extractImages());
         chooseButton.setOnClickListener(v -> chooseImage());
 
         translateButton.setOnClickListener(v ->
@@ -125,8 +130,46 @@ public class MainActivity extends Activity {
         webView.setVisibility(WebView.VISIBLE);
         pageInfo.setText("جاري فتح الفصل...");
         webView.loadUrl(url);
+   } 
+private void extractImages() {
+    if (webView.getVisibility() != WebView.VISIBLE) {
+        Toast.makeText(this, "افتح الفصل أولاً",
+            Toast.LENGTH_SHORT).show();
+        return;
     }
 
+    String script =
+        "(function() {" +
+        "var imgs = Array.from(document.images);" +
+        "return JSON.stringify(imgs.map(function(img) {" +
+        "return img.currentSrc || img.src;" +
+        "}).filter(function(src) {" +
+        "return src && /^https?:/.test(src);" +
+        "}));" +
+        "})()";
+
+    webView.evaluateJavascript(script, value -> {
+        try {
+            Object decoded =
+                new org.json.JSONTokener(value).nextValue();
+
+            if (!(decoded instanceof String)) {
+                pageInfo.setText("تعذر قراءة الصور");
+                return;
+            }
+
+            org.json.JSONArray images =
+                new org.json.JSONArray((String) decoded);
+
+            pageInfo.setText(
+                "تم العثور على " + images.length() + " صورة"
+            );
+
+        } catch (Exception e) {
+            pageInfo.setText("حدث خطأ أثناء استخراج الصور");
+        }
+    });
+}
     private void chooseImage() {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.setType("image/*");
