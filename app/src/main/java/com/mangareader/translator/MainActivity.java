@@ -19,6 +19,8 @@ public class MainActivity extends Activity {
 
     private static final int PICK_IMAGE = 100;
     private ImageView pageView;
+  private android.widget.ScrollView readerScroll;
+private LinearLayout readerContainer;
     private WebView webView;
     private EditText urlInput;
     private TextView pageInfo;
@@ -29,9 +31,16 @@ private org.json.JSONArray extractedImages = new org.json.JSONArray();
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(12, 12, 12, 12);
-        root.setBackgroundColor(Color.rgb(23, 20, 33));
+root.setPadding(12, 12, 12, 12);
+root.setBackgroundColor(Color.rgb(23, 20, 33));
 
+readerScroll = new android.widget.ScrollView(this);
+readerContainer = new LinearLayout(this);
+readerContainer.setOrientation(LinearLayout.VERTICAL);
+readerContainer.setBackgroundColor(Color.rgb(23, 20, 33));
+
+readerScroll.addView(readerContainer);
+readerScroll.setVisibility(android.widget.ScrollView.GONE);
         TextView title = new TextView(this);
         title.setText("Manga Reader Translator");
         title.setTextColor(Color.WHITE);
