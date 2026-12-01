@@ -7,8 +7,10 @@ import android.content.Intent;
 import android.net.Uri;
 import android.graphics.Color;
 import android.view.Gravity;
-import android.view.View;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -18,6 +20,8 @@ public class MainActivity extends Activity {
 
     private static final int PICK_IMAGE = 100;
     private ImageView pageView;
+    private WebView webView;
+    private EditText urlInput;
     private TextView pageInfo;
 
     @Override
@@ -26,44 +30,65 @@ public class MainActivity extends Activity {
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(16, 16, 16, 16);
+        root.setPadding(12, 12, 12, 12);
         root.setBackgroundColor(Color.rgb(23, 20, 33));
 
         TextView title = new TextView(this);
         title.setText("Manga Reader Translator");
         title.setTextColor(Color.WHITE);
-        title.setTextSize(22);
+        title.setTextSize(21);
         title.setGravity(Gravity.CENTER);
-        title.setPadding(0, 12, 0, 20);
+        title.setPadding(0, 8, 0, 12);
         root.addView(title);
+
+        urlInput = new EditText(this);
+        urlInput.setSingleLine(true);
+        urlInput.setHint("ضع رابط الفصل هنا");
+        urlInput.setTextColor(Color.BLACK);
+        urlInput.setHintTextColor(Color.GRAY);
+        urlInput.setBackgroundColor(Color.WHITE);
+        root.addView(urlInput);
+
+        Button openButton = new Button(this);
+        openButton.setText("فتح الفصل من الرابط");
+        root.addView(openButton);
+
+        Button chooseButton = new Button(this);
+        chooseButton.setText("اختيار صورة من الهاتف");
+        root.addView(chooseButton);
 
         pageView = new ImageView(this);
         pageView.setBackgroundColor(Color.rgb(40, 36, 52));
         pageView.setScaleType(ImageView.ScaleType.FIT_CENTER);
 
-        LinearLayout.LayoutParams imageParams =
-            new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                0,
-                1
-            );
-        root.addView(pageView, imageParams);
+        root.addView(pageView, new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            0,
+            1
+        ));
 
         pageInfo = new TextView(this);
-        pageInfo.setText("اختر صور صفحات المانهوا للبدء");
+        pageInfo.setText("اختر صورة أو افتح فصلاً من الرابط");
         pageInfo.setTextColor(Color.WHITE);
         pageInfo.setGravity(Gravity.CENTER);
-        pageInfo.setPadding(0, 12, 0, 12);
+        pageInfo.setPadding(0, 8, 0, 8);
         root.addView(pageInfo);
-
-        Button chooseButton = new Button(this);
-        chooseButton.setText("اختيار صورة الفصل");
-        root.addView(chooseButton);
 
         Button translateButton = new Button(this);
         translateButton.setText("ترجمة الصفحة");
         root.addView(translateButton);
 
+        webView = new WebView(this);
+        webView.getSettings().setJavaScriptEnabled(true);
+        webView.setWebViewClient(new WebViewClient());
+        webView.setVisibility(WebView.GONE);
+        root.addView(webView, new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            0,
+            1
+        ));
+
+        openButton.setOnClickListener(v -> openChapter());
         chooseButton.setOnClickListener(v -> chooseImage());
 
         translateButton.setOnClickListener(v ->
@@ -75,6 +100,32 @@ public class MainActivity extends Activity {
         );
 
         setContentView(root);
+    }
+
+    private void openChapter() {
+        String url = urlInput.getText().toString().trim();
+
+        if (url.isEmpty()) {
+            Toast.makeText(this, "أدخل رابط الفصل أولاً",
+                Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        if (!url.startsWith("https://") &&
+            !url.startsWith("http://")) {
+            url = "https://" + url;
+        }
+
+        if (!url.startsWith("https://")) {
+            Toast.makeText(this, "استخدم رابط HTTPS آمن",
+                Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        pageView.setVisibility(ImageView.GONE);
+        webView.setVisibility(WebView.VISIBLE);
+        pageInfo.setText("جاري فتح الفصل...");
+        webView.loadUrl(url);
     }
 
     private void chooseImage() {
@@ -99,9 +150,30 @@ public class MainActivity extends Activity {
             Uri imageUri = data.getData();
 
             if (imageUri != null) {
+                webView.setVisibility(WebView.GONE);
+                pageView.setVisibility(ImageView.VISIBLE);
                 pageView.setImageURI(imageUri);
                 pageInfo.setText("تم تحميل صفحة المانهوا");
             }
         }
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (webView != null &&
+            webView.getVisibility() == WebView.VISIBLE &&
+            webView.canGoBack()) {
+            webView.goBack();
+        } else {
+            super.onBackPressed();
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (webView != null) {
+            webView.destroy();
+        }
+        super.onDestroy();
     }
 }
