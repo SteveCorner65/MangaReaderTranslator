@@ -1,4 +1,4 @@
-import android.view.View;
+package com.mangareader.translator;
 
 package com.mangareader.translator;
 
