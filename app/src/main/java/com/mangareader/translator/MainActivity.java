@@ -47,8 +47,7 @@ public class MainActivity extends Activity {
         urlInput.setHintTextColor(Color.GRAY);
         urlInput.setBackgroundColor(Color.WHITE);
         root.addView(urlInput);
-Button openButton = new Button(this);
-openButton.setText("فتح الفصل من الرابط");
+
 root.addView(openButton);
         Button openButton = new Button(this);
         openButton.setText("فتح الفصل من الرابط");
