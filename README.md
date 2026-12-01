@@ -1,0 +1,2 @@
+# MangaReaderTranslator
+ Android Manga
