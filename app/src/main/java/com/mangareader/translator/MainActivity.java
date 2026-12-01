@@ -22,7 +22,7 @@ public class MainActivity extends Activity {
     private WebView webView;
     private EditText urlInput;
     private TextView pageInfo;
-
+private org.json.JSONArray extractedImages = new org.json.JSONArray();
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
