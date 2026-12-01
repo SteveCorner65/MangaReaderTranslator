@@ -158,8 +158,9 @@ private void extractImages() {
             }
 
             org.json.JSONArray images =
-                new org.json.JSONArray((String) decoded);
+    new org.json.JSONArray((String) decoded);
 
+extractedImages = images;
             pageInfo.setText(
                 "تم العثور على " + images.length() + " صورة"
             );
