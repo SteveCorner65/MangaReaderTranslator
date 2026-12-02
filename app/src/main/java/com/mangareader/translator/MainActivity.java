@@ -8,6 +8,7 @@ import android.net.Uri;
 import android.graphics.Color;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.View;
 import android.webkit.WebView;
@@ -17,6 +18,7 @@ import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.ScrollView;
 import android.widget.Toast;
 import android.os.Handler;
 import android.os.Looper;
@@ -31,9 +33,18 @@ public class MainActivity extends Activity {
 
     private static final int PICK_IMAGE = 100;
 
-    private ImageView pageView;
-    private android.widget.ScrollView readerScroll;
+    private static final int BG = Color.rgb(19, 17, 29);
+    private static final int CARD = Color.rgb(34, 30, 49);
+    private static final int PURPLE = Color.rgb(135, 75, 245);
+    private static final int WHITE = Color.WHITE;
+
+    private LinearLayout root;
+    private LinearLayout homePanel;
+    private LinearLayout browserPanel;
+    private LinearLayout readerPanel;
     private LinearLayout readerContainer;
+
+    private ScrollView readerScroll;
     private WebView webView;
     private EditText urlInput;
     private TextView pageInfo;
@@ -51,104 +62,235 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(12, 12, 12, 12);
-        root.setBackgroundColor(Color.rgb(23, 20, 33));
+        buildInterface();
+        showHome();
+    }
 
-        TextView title = new TextView(this);
-        title.setText("Manga Reader Translator");
-        title.setTextColor(Color.WHITE);
-        title.setTextSize(21);
+    private void buildInterface() {
+        root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(BG);
+
+        buildHomeScreen();
+        buildBrowserScreen();
+        buildReaderScreen();
+
+        root.addView(homePanel, matchParams());
+        root.addView(browserPanel, matchParams());
+        root.addView(readerPanel, matchParams());
+
+        setContentView(root);
+    }
+
+    private LinearLayout.LayoutParams matchParams() {
+        return new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.MATCH_PARENT
+        );
+    }
+
+    private GradientDrawable roundedBackground(int color) {
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setColor(color);
+        drawable.setCornerRadius(24);
+        drawable.setStroke(1, Color.rgb(65, 55, 88));
+        return drawable;
+    }
+
+    private TextView makeText(String value, int size) {
+        TextView text = new TextView(this);
+        text.setText(value);
+        text.setTextColor(WHITE);
+        text.setTextSize(size);
+        return text;
+    }
+
+    private Button makeButton(String value) {
+        Button button = new Button(this);
+        button.setText(value);
+        button.setTextColor(WHITE);
+        button.setTextSize(14);
+        button.setAllCaps(false);
+        button.setBackgroundTintList(
+            android.content.res.ColorStateList.valueOf(PURPLE)
+        );
+        return button;
+    }
+
+    private void buildHomeScreen() {
+        homePanel = new LinearLayout(this);
+        homePanel.setOrientation(LinearLayout.VERTICAL);
+        homePanel.setPadding(20, 28, 20, 20);
+        homePanel.setBackgroundColor(BG);
+
+        TextView title = makeText("Manga Reader", 27);
         title.setGravity(Gravity.CENTER);
-        title.setPadding(0, 8, 0, 12);
-        root.addView(title);
+        title.setTypeface(null, android.graphics.Typeface.BOLD);
+        homePanel.addView(title);
+
+        TextView subtitle = makeText("TRANSLATOR", 15);
+        subtitle.setTextColor(Color.rgb(178, 132, 255));
+        subtitle.setGravity(Gravity.CENTER);
+        subtitle.setPadding(0, 4, 0, 30);
+        homePanel.addView(subtitle);
+
+        TextView welcome = makeText("اقرأ المانهوا بطريقتك", 19);
+        welcome.setTypeface(null, android.graphics.Typeface.BOLD);
+        welcome.setPadding(4, 0, 4, 12);
+        homePanel.addView(welcome);
 
         urlInput = new EditText(this);
         urlInput.setSingleLine(true);
         urlInput.setHint("ضع رابط الفصل هنا");
-        urlInput.setTextColor(Color.BLACK);
-        urlInput.setHintTextColor(Color.GRAY);
-        urlInput.setBackgroundColor(Color.WHITE);
-        root.addView(urlInput);
+        urlInput.setTextColor(WHITE);
+        urlInput.setHintTextColor(Color.LTGRAY);
+        urlInput.setPadding(16, 14, 16, 14);
+        urlInput.setBackground(roundedBackground(CARD));
+        homePanel.addView(urlInput);
 
-        Button openButton = new Button(this);
-        openButton.setText("فتح الفصل من الرابط");
-        root.addView(openButton);
+        Button openButton = makeButton("فتح الفصل");
+        LinearLayout.LayoutParams openParams =
+            new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            );
+        openParams.setMargins(0, 14, 0, 12);
+        homePanel.addView(openButton, openParams);
 
-        Button extractButton = new Button(this);
-        extractButton.setText("استخراج صور الفصل");
-        root.addView(extractButton);
+        Button chooseButton = makeButton("اختيار صورة من الهاتف");
+        chooseButton.setBackgroundTintList(
+            android.content.res.ColorStateList.valueOf(CARD)
+        );
+        homePanel.addView(chooseButton);
 
-        Button readerButton = new Button(this);
-        readerButton.setText("عرض صور الفصل");
-        root.addView(readerButton);
+        TextView hint = makeText(
+            "بعد فتح الفصل يمكنك استخراج الصور والانتقال إلى وضع القراءة.",
+            13
+        );
+        hint.setTextColor(Color.LTGRAY);
+        hint.setGravity(Gravity.CENTER);
+        hint.setPadding(12, 25, 12, 0);
+        homePanel.addView(hint);
 
-        Button chooseButton = new Button(this);
-        chooseButton.setText("اختيار صورة من الهاتف");
-        root.addView(chooseButton);
+        openButton.setOnClickListener(v -> openChapter());
+        chooseButton.setOnClickListener(v -> chooseImage());
+    }
 
-        pageView = new ImageView(this);
-        pageView.setBackgroundColor(Color.rgb(40, 36, 52));
-        pageView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+    private void buildBrowserScreen() {
+        browserPanel = new LinearLayout(this);
+        browserPanel.setOrientation(LinearLayout.VERTICAL);
+        browserPanel.setPadding(12, 8, 12, 8);
+        browserPanel.setBackgroundColor(BG);
 
-        root.addView(pageView, new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
+        LinearLayout toolbar = new LinearLayout(this);
+        toolbar.setGravity(Gravity.CENTER_VERTICAL);
+        toolbar.setOrientation(LinearLayout.HORIZONTAL);
+
+        Button backButton = makeButton("رجوع");
+        backButton.setBackgroundTintList(
+            android.content.res.ColorStateList.valueOf(CARD)
+        );
+
+        TextView browserTitle = makeText("تصفح الفصل", 18);
+        browserTitle.setGravity(Gravity.CENTER);
+
+        Button extractButton = makeButton("استخراج الصور");
+
+        toolbar.addView(backButton);
+        toolbar.addView(browserTitle, new LinearLayout.LayoutParams(
             0,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
             1
         ));
+        toolbar.addView(extractButton);
 
-        readerScroll = new android.widget.ScrollView(this);
+        browserPanel.addView(toolbar);
 
-        readerContainer = new LinearLayout(this);
-        readerContainer.setOrientation(LinearLayout.VERTICAL);
-        readerContainer.setBackgroundColor(Color.rgb(23, 20, 33));
-
-        readerScroll.addView(readerContainer);
-        readerScroll.setVisibility(View.GONE);
-
-        root.addView(readerScroll, new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            0,
-            1
-        ));
-
-        pageInfo = new TextView(this);
-        pageInfo.setText("اختر صورة أو افتح فصلاً من الرابط");
-        pageInfo.setTextColor(Color.WHITE);
+        pageInfo = makeText("افتح الفصل لاستخراج صوره", 13);
         pageInfo.setGravity(Gravity.CENTER);
-        pageInfo.setPadding(0, 8, 0, 8);
-        root.addView(pageInfo);
+        pageInfo.setPadding(4, 8, 4, 8);
+        browserPanel.addView(pageInfo);
 
-        Button translateButton = new Button(this);
-        translateButton.setText("ترجمة الصفحة");
-        root.addView(translateButton);
+        Button readerButton = makeButton("عرض صور الفصل");
+        browserPanel.addView(readerButton);
 
         webView = new WebView(this);
         webView.getSettings().setJavaScriptEnabled(true);
         webView.setWebViewClient(new WebViewClient());
-        webView.setVisibility(View.GONE);
 
-        root.addView(webView, new LinearLayout.LayoutParams(
+        browserPanel.addView(webView, new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             0,
             1
         ));
 
-        openButton.setOnClickListener(v -> openChapter());
+        backButton.setOnClickListener(v -> showHome());
         extractButton.setOnClickListener(v -> extractImages());
         readerButton.setOnClickListener(v -> showReader());
-        chooseButton.setOnClickListener(v -> chooseImage());
+    }
 
-        translateButton.setOnClickListener(v ->
-            Toast.makeText(
-                this,
-                "محرك الترجمة قيد التطوير",
-                Toast.LENGTH_SHORT
-            ).show()
+    private void buildReaderScreen() {
+        readerPanel = new LinearLayout(this);
+        readerPanel.setOrientation(LinearLayout.VERTICAL);
+        readerPanel.setBackgroundColor(BG);
+        readerPanel.setPadding(8, 8, 8, 0);
+
+        LinearLayout toolbar = new LinearLayout(this);
+        toolbar.setGravity(Gravity.CENTER_VERTICAL);
+        toolbar.setOrientation(LinearLayout.HORIZONTAL);
+        toolbar.setPadding(4, 4, 4, 8);
+
+        Button backButton = makeButton("رجوع");
+        backButton.setBackgroundTintList(
+            android.content.res.ColorStateList.valueOf(CARD)
         );
 
-        setContentView(root);
+        TextView readerTitle = makeText("القارئ", 19);
+        readerTitle.setGravity(Gravity.CENTER);
+
+        toolbar.addView(backButton);
+        toolbar.addView(readerTitle, new LinearLayout.LayoutParams(
+            0,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            1
+        ));
+
+        readerPanel.addView(toolbar);
+
+        readerScroll = new ScrollView(this);
+        readerScroll.setFillViewport(true);
+
+        readerContainer = new LinearLayout(this);
+        readerContainer.setOrientation(LinearLayout.VERTICAL);
+        readerContainer.setBackgroundColor(BG);
+
+        readerScroll.addView(readerContainer);
+
+        readerPanel.addView(readerScroll, new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            0,
+            1
+        ));
+
+        backButton.setOnClickListener(v -> showBrowser());
+    }
+
+    private void showHome() {
+        homePanel.setVisibility(View.VISIBLE);
+        browserPanel.setVisibility(View.GONE);
+        readerPanel.setVisibility(View.GONE);
+    }
+
+    private void showBrowser() {
+        homePanel.setVisibility(View.GONE);
+        browserPanel.setVisibility(View.VISIBLE);
+        readerPanel.setVisibility(View.GONE);
+    }
+
+    private void showReaderScreen() {
+        homePanel.setVisibility(View.GONE);
+        browserPanel.setVisibility(View.GONE);
+        readerPanel.setVisibility(View.VISIBLE);
     }
 
     private void openChapter() {
@@ -171,21 +313,12 @@ public class MainActivity extends Activity {
             return;
         }
 
-        readerScroll.setVisibility(View.GONE);
-        pageView.setVisibility(View.GONE);
-        webView.setVisibility(View.VISIBLE);
-
+        showBrowser();
         pageInfo.setText("جاري فتح الفصل...");
         webView.loadUrl(url);
     }
 
     private void extractImages() {
-        if (webView.getVisibility() != View.VISIBLE) {
-            Toast.makeText(this, "افتح الفصل أولاً",
-                Toast.LENGTH_SHORT).show();
-            return;
-        }
-
         String script =
             "(function() {" +
             "var imgs = Array.from(document.images);" +
@@ -233,18 +366,18 @@ public class MainActivity extends Activity {
         for (int i = 0; i < extractedImages.length(); i++) {
             String imageUrl = extractedImages.optString(i);
 
+            TextView loadingText = makeText(
+                "جاري تحميل الصفحة " + (i + 1), 13
+            );
+            loadingText.setGravity(Gravity.CENTER);
+            loadingText.setPadding(8, 12, 8, 12);
+
             ImageView pageImage = new ImageView(this);
-            pageImage.setBackgroundColor(Color.rgb(40, 36, 52));
+            pageImage.setBackgroundColor(CARD);
             pageImage.setScaleType(ImageView.ScaleType.FIT_CENTER);
             pageImage.setAdjustViewBounds(true);
 
-            TextView loadingText = new TextView(this);
-            loadingText.setText("جاري تحميل الصفحة " + (i + 1));
-            loadingText.setTextColor(Color.WHITE);
-            loadingText.setGravity(Gravity.CENTER);
-
             readerContainer.addView(loadingText);
-
             readerContainer.addView(pageImage,
                 new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
@@ -255,13 +388,7 @@ public class MainActivity extends Activity {
             loadImageIntoView(imageUrl, pageImage, loadingText);
         }
 
-        webView.setVisibility(View.GONE);
-        pageView.setVisibility(View.GONE);
-        readerScroll.setVisibility(View.VISIBLE);
-
-        pageInfo.setText(
-            "عدد الصور: " + extractedImages.length()
-        );
+        showReaderScreen();
     }
 
     private void loadImageIntoView(
@@ -364,7 +491,9 @@ public class MainActivity extends Activity {
                     imageView.setImageBitmap(result);
                     loadingText.setVisibility(View.GONE);
                 } else {
-                    loadingText.setText("تعذر تحميل هذه الصورة");
+                    loadingText.setText(
+                        "تعذر تحميل هذه الصورة"
+                    );
                 }
             });
         });
@@ -392,28 +521,36 @@ public class MainActivity extends Activity {
             Uri imageUri = data.getData();
 
             if (imageUri != null) {
-                webView.setVisibility(View.GONE);
-                readerScroll.setVisibility(View.GONE);
-                pageView.setVisibility(View.VISIBLE);
-                pageView.setImageURI(imageUri);
-                pageInfo.setText("تم تحميل صفحة المانهوا");
+                readerContainer.removeAllViews();
+
+                ImageView selectedImage = new ImageView(this);
+                selectedImage.setAdjustViewBounds(true);
+                selectedImage.setScaleType(
+                    ImageView.ScaleType.FIT_CENTER
+                );
+                selectedImage.setImageURI(imageUri);
+
+                readerContainer.addView(selectedImage,
+                    new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    )
+                );
+
+                showReaderScreen();
             }
         }
     }
 
     @Override
     public void onBackPressed() {
-        if (readerScroll != null &&
-            readerScroll.getVisibility() == View.VISIBLE) {
+        if (readerPanel != null &&
+            readerPanel.getVisibility() == View.VISIBLE) {
+            showBrowser();
 
-            readerScroll.setVisibility(View.GONE);
-            webView.setVisibility(View.VISIBLE);
-
-        } else if (webView != null &&
-            webView.getVisibility() == View.VISIBLE &&
-            webView.canGoBack()) {
-
-            webView.goBack();
+        } else if (browserPanel != null &&
+            browserPanel.getVisibility() == View.VISIBLE) {
+            showHome();
 
         } else {
             super.onBackPressed();
