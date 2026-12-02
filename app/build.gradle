@@ -26,4 +26,7 @@ dependencies {
 
     // English to Arabic translation
     implementation 'com.google.mlkit:translate:17.0.3'
+
+    // OpenCV: image processing and text removal
+    implementation 'org.opencv:opencv:4.13.0'
 }
