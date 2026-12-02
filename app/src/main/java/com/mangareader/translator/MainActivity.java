@@ -1,4 +1,3 @@
-
 package com.mangareader.translator;
 
 import android.app.Activity;
@@ -43,16 +42,18 @@ import com.google.mlkit.nl.translate.TranslatorOptions;
 import com.google.mlkit.nl.translate.TranslateLanguage;
 
 public class MainActivity extends Activity {
-private static class TranslatedLine {
-    String originalText;
-    String translatedText;
-    Rect bounds;
 
-    TranslatedLine(String originalText, Rect bounds) {
-        this.originalText = originalText;
-        this.bounds = new Rect(bounds);
+    private static class TranslatedLine {
+        String originalText;
+        String translatedText;
+        Rect bounds;
+
+        TranslatedLine(String originalText, Rect bounds) {
+            this.originalText = originalText;
+            this.bounds = new Rect(bounds);
+        }
     }
-}
+
     private static final int PICK_IMAGE = 100;
 
     private static final int BG = Color.rgb(19, 17, 29);
@@ -78,8 +79,10 @@ private static class TranslatedLine {
 
     private ArrayList<TextView> pageTranslationViews =
         new ArrayList<>();
-private ArrayList<ArrayList<TranslatedLine>> pageTranslatedLines =
-    new ArrayList<>();
+
+    private ArrayList<ArrayList<TranslatedLine>> pageTranslatedLines =
+        new ArrayList<>();
+
     private ExecutorService imageExecutor =
         Executors.newFixedThreadPool(2);
 
@@ -89,6 +92,7 @@ private ArrayList<ArrayList<TranslatedLine>> pageTranslatedLines =
     private TextRecognizer textRecognizer;
     private Translator translator;
     private boolean translationRunning = false;
+    private int translationSession = 0;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -408,8 +412,10 @@ private ArrayList<ArrayList<TranslatedLine>> pageTranslatedLines =
             return;
         }
 
+        finishTranslation();
         readerContainer.removeAllViews();
         pageTranslationViews.clear();
+        pageTranslatedLines.clear();
 
         for (int i = 0; i < extractedImages.length(); i++) {
             String imageUrl = extractedImages.optString(i);
@@ -453,6 +459,7 @@ private ArrayList<ArrayList<TranslatedLine>> pageTranslatedLines =
 
             readerContainer.addView(pageLayout);
             pageTranslationViews.add(translationText);
+            pageTranslatedLines.add(new ArrayList<>());
 
             loadImageIntoView(imageUrl, pageImage, loadingText);
         }
@@ -585,6 +592,7 @@ private ArrayList<ArrayList<TranslatedLine>> pageTranslatedLines =
         }
 
         translationRunning = true;
+        final int session = ++translationSession;
         translateButton.setEnabled(false);
         translateButton.setText("جاري التجهيز...");
         readerStatus.setText("جاري تجهيز الترجمة الإنجليزية ← العربية");
@@ -606,24 +614,30 @@ private ArrayList<ArrayList<TranslatedLine>> pageTranslatedLines =
 
         translator.downloadModelIfNeeded(conditions)
             .addOnSuccessListener(v -> {
-                if (isFinishing() || isDestroyed()) {
-                    finishTranslation();
+                if (!isCurrentTranslation(session)) {
                     return;
                 }
 
                 readerStatus.setText("بدأت ترجمة صفحات الفصل...");
-                translatePageAt(0);
+                translatePageAt(0, session);
             })
             .addOnFailureListener(e -> {
-                readerStatus.setText(
-                    "تعذر تنزيل نموذج الترجمة. تحقق من الإنترنت."
-                );
-                finishTranslation();
+                if (isCurrentTranslation(session)) {
+                    readerStatus.setText(
+                        "تعذر تنزيل نموذج الترجمة. تحقق من الإنترنت."
+                    );
+                    finishTranslation();
+                }
             });
     }
 
-    private void translatePageAt(int index) {
-        if (!translationRunning) {
+    private boolean isCurrentTranslation(int session) {
+        return translationRunning && session == translationSession
+            && !isFinishing() && !isDestroyed();
+    }
+
+    private void translatePageAt(int index, int session) {
+        if (!isCurrentTranslation(session)) {
             return;
         }
 
@@ -645,8 +659,7 @@ private ArrayList<ArrayList<TranslatedLine>> pageTranslatedLines =
             Bitmap bitmap = downloadBitmap(imageUrl);
 
             mainHandler.post(() -> {
-                if (!translationRunning ||
-                    isFinishing() || isDestroyed()) {
+                if (!isCurrentTranslation(session)) {
                     if (bitmap != null) {
                         bitmap.recycle();
                     }
@@ -654,69 +667,144 @@ private ArrayList<ArrayList<TranslatedLine>> pageTranslatedLines =
                 }
 
                 if (bitmap == null) {
-                    pageTranslationViews.get(pageIndex).setText(
-                        "تعذر تحميل الصفحة لتحليل النص."
-                    );
-
-                    translatePageAt(pageIndex + 1);
+                    if (pageIndex < pageTranslationViews.size()) {
+                        pageTranslationViews.get(pageIndex).setText(
+                            "تعذر تحميل الصفحة لتحليل النص."
+                        );
+                    }
+                    translatePageAt(pageIndex + 1, session);
                     return;
                 }
 
-                recognizeAndTranslate(bitmap, pageIndex);
+                recognizeAndTranslate(bitmap, pageIndex, session);
             });
         });
     }
 
-    private void recognizeAndTranslate(Bitmap bitmap, int pageIndex) {
+    private void recognizeAndTranslate(
+        Bitmap bitmap, int pageIndex, int session
+    ) {
         InputImage image = InputImage.fromBitmap(bitmap, 0);
 
         textRecognizer.process(image)
             .addOnSuccessListener(visionText -> {
-                String recognizedText = visionText.getText().trim();
-
-                if (recognizedText.isEmpty()) {
-                    pageTranslationViews.get(pageIndex).setText(
-                        "لم يتم العثور على نص إنجليزي في هذه الصفحة."
-                    );
-
-                    bitmap.recycle();
-                    translatePageAt(pageIndex + 1);
+                if (!isCurrentTranslation(session)) {
+                    recycleBitmap(bitmap);
                     return;
                 }
 
-                translator.translate(recognizedText)
-                    .addOnSuccessListener(translatedText -> {
-                        if (!isFinishing() && !isDestroyed()) {
-                            pageTranslationViews.get(pageIndex).setText(
-                                translatedText
-                            );
-                        }
+                ArrayList<TranslatedLine> lines = new ArrayList<>();
 
-                        bitmap.recycle();
-                        translatePageAt(pageIndex + 1);
-                    })
-                    .addOnFailureListener(e -> {
-                        if (!isFinishing() && !isDestroyed()) {
-                            pageTranslationViews.get(pageIndex).setText(
-                                "تم استخراج النص، لكن تعذرت ترجمته."
-                                + "\n\n" + recognizedText
-                            );
-                        }
+                for (Text.TextBlock block : visionText.getTextBlocks()) {
+                    for (Text.Line line : block.getLines()) {
+                        Rect bounds = line.getBoundingBox();
+                        String original = line.getText().trim();
 
-                        bitmap.recycle();
-                        translatePageAt(pageIndex + 1);
-                    });
+                        if (bounds != null && !original.isEmpty()) {
+                            lines.add(new TranslatedLine(original, bounds));
+                        }
+                    }
+                }
+
+                if (pageIndex >= pageTranslationViews.size() ||
+                    pageIndex >= pageTranslatedLines.size()) {
+                    recycleBitmap(bitmap);
+                    return;
+                }
+
+                if (lines.isEmpty()) {
+                    pageTranslationViews.get(pageIndex).setText(
+                        "لم يتم العثور على نص في هذه الصفحة."
+                    );
+                    recycleBitmap(bitmap);
+                    translatePageAt(pageIndex + 1, session);
+                    return;
+                }
+
+                pageTranslatedLines.set(pageIndex, lines);
+                pageTranslationViews.get(pageIndex).setText(
+                    "تم العثور على " + lines.size() +
+                    " سطر. جاري ترجمتها..."
+                );
+
+                translateRecognizedLines(
+                    lines, 0, pageIndex, bitmap,
+                    new StringBuilder(), session
+                );
             })
             .addOnFailureListener(e -> {
-                if (!isFinishing() && !isDestroyed()) {
+                if (isCurrentTranslation(session) &&
+                    pageIndex < pageTranslationViews.size()) {
                     pageTranslationViews.get(pageIndex).setText(
                         "تعذر التعرف على النص في هذه الصفحة."
                     );
+                    recycleBitmap(bitmap);
+                    translatePageAt(pageIndex + 1, session);
+                } else {
+                    recycleBitmap(bitmap);
+                }
+            });
+    }
+
+    private void translateRecognizedLines(
+        ArrayList<TranslatedLine> lines,
+        int lineIndex,
+        int pageIndex,
+        Bitmap bitmap,
+        StringBuilder result,
+        int session
+    ) {
+        if (!isCurrentTranslation(session)) {
+            recycleBitmap(bitmap);
+            return;
+        }
+
+        if (lineIndex >= lines.size()) {
+            if (pageIndex < pageTranslationViews.size()) {
+                pageTranslationViews.get(pageIndex).setText(
+                    result.toString().trim()
+                );
+            }
+            recycleBitmap(bitmap);
+            translatePageAt(pageIndex + 1, session);
+            return;
+        }
+
+        TranslatedLine line = lines.get(lineIndex);
+
+        translator.translate(line.originalText)
+            .addOnSuccessListener(translatedText -> {
+                if (!isCurrentTranslation(session)) {
+                    recycleBitmap(bitmap);
+                    return;
                 }
 
-                bitmap.recycle();
-                translatePageAt(pageIndex + 1);
+                line.translatedText = translatedText;
+                result.append(translatedText).append("\n");
+
+                translateRecognizedLines(
+                    lines, lineIndex + 1, pageIndex, bitmap, result, session
+                );
+            })
+            .addOnFailureListener(e -> {
+                if (!isCurrentTranslation(session)) {
+                    recycleBitmap(bitmap);
+                    return;
+                }
+
+                line.translatedText = line.originalText;
+                result.append(line.originalText).append("\n");
+
+                translateRecognizedLines(
+                    lines, lineIndex + 1, pageIndex, bitmap, result, session
+                );
             });
+    }
+
+    private void recycleBitmap(Bitmap bitmap) {
+        if (bitmap != null && !bitmap.isRecycled()) {
+            bitmap.recycle();
+        }
     }
 
     private void chooseImage() {
@@ -741,8 +829,10 @@ private ArrayList<ArrayList<TranslatedLine>> pageTranslatedLines =
             Uri imageUri = data.getData();
 
             if (imageUri != null) {
+                finishTranslation();
                 readerContainer.removeAllViews();
                 pageTranslationViews.clear();
+                pageTranslatedLines.clear();
 
                 ImageView selectedImage = new ImageView(this);
                 selectedImage.setAdjustViewBounds(true);
@@ -775,6 +865,7 @@ private ArrayList<ArrayList<TranslatedLine>> pageTranslatedLines =
 
     private void finishTranslation() {
         translationRunning = false;
+        translationSession++;
 
         if (translateButton != null) {
             translateButton.setEnabled(true);
@@ -810,6 +901,7 @@ private ArrayList<ArrayList<TranslatedLine>> pageTranslatedLines =
     @Override
     protected void onDestroy() {
         translationRunning = false;
+        translationSession++;
         imageExecutor.shutdownNow();
 
         if (textRecognizer != null) {
