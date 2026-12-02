@@ -22,7 +22,7 @@ import android.widget.ScrollView;
 import android.widget.Toast;
 import android.os.Handler;
 import android.os.Looper;
-
+import android.graphics.Rect;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -43,7 +43,16 @@ import com.google.mlkit.nl.translate.TranslatorOptions;
 import com.google.mlkit.nl.translate.TranslateLanguage;
 
 public class MainActivity extends Activity {
+private static class TranslatedLine {
+    String originalText;
+    String translatedText;
+    Rect bounds;
 
+    TranslatedLine(String originalText, Rect bounds) {
+        this.originalText = originalText;
+        this.bounds = new Rect(bounds);
+    }
+}
     private static final int PICK_IMAGE = 100;
 
     private static final int BG = Color.rgb(19, 17, 29);
@@ -69,7 +78,8 @@ public class MainActivity extends Activity {
 
     private ArrayList<TextView> pageTranslationViews =
         new ArrayList<>();
-
+private ArrayList<ArrayList<TranslatedLine>> pageTranslatedLines =
+    new ArrayList<>();
     private ExecutorService imageExecutor =
         Executors.newFixedThreadPool(2);
 
