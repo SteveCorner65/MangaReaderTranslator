@@ -1,4 +1,3 @@
-
 package com.mangareader.translator;
 
 import android.graphics.Bitmap;
@@ -20,11 +19,11 @@ public final class ImageTextRemover {
 
     private static volatile boolean initialized = false;
 
-    // الحد الأقصى لعدد البكسلات أثناء معالجة الصورة.
-    private static final long MAX_PROCESS_PIXELS = 3000000L;
+    private static final long MAX_PROCESS_PIXELS =
+        3000000L;
 
-    // نصف قطر معالجة المناطق المحيطة بالنص.
-    private static final double INPAINT_RADIUS = 3.0;
+    private static final double INPAINT_RADIUS =
+        3.0;
 
     private ImageTextRemover() {
     }
@@ -36,9 +35,11 @@ public final class ImageTextRemover {
         }
 
         try {
+
             initialized = OpenCVLoader.initLocal();
 
         } catch (LinkageError | RuntimeException error) {
+
             initialized = false;
         }
 
@@ -65,7 +66,8 @@ public final class ImageTextRemover {
         final int originalWidth = source.getWidth();
         final int originalHeight = source.getHeight();
 
-        if (originalWidth <= 0 || originalHeight <= 0) {
+        if (originalWidth <= 0 ||
+            originalHeight <= 0) {
             return null;
         }
 
@@ -111,7 +113,6 @@ public final class ImageTextRemover {
 
         try {
 
-            // تصغير الصورة عند الحاجة لتقليل استهلاك الذاكرة.
             if (processWidth != originalWidth ||
                 processHeight != originalHeight) {
 
@@ -132,13 +133,15 @@ public final class ImageTextRemover {
                 return null;
             }
 
-            Utils.bitmapToMat(workingBitmap, rgba);
+            Utils.bitmapToMat(
+                workingBitmap,
+                rgba
+            );
 
             if (rgba.empty()) {
                 return null;
             }
 
-            // تحويل الصورة إلى RGB مع الاحتفاظ بقناة الشفافية.
             if (rgba.channels() == 4) {
 
                 Imgproc.cvtColor(
@@ -172,27 +175,62 @@ public final class ImageTextRemover {
 
             boolean hasValidRegion = false;
 
-            // رسم مناطق النص على قناع المعالجة.
-            for (Rect region : textRegions) {
+            for (Rect sourceRegion : textRegions) {
 
-                if (region == null ||
-                    region.isEmpty()) {
+                if (sourceRegion == null ||
+                    sourceRegion.isEmpty()) {
+                    continue;
+                }
+
+                /*
+                 * نقص المنطقة أولاً إلى حدود الصورة الأصلية.
+                 * هذا يمنع المناطق الخارجة تماماً من التحول
+                 * إلى مستطيل صغير على حافة الصورة.
+                 */
+                Rect region = new Rect(sourceRegion);
+
+                if (!region.intersect(
+                    0,
+                    0,
+                    originalWidth,
+                    originalHeight
+                )) {
                     continue;
                 }
 
                 int paddingX = Math.max(
-                    3,
-                    (int) (region.width() * 0.06f)
+                    2,
+                    (int) (region.width() * 0.05f)
                 );
 
                 int paddingY = Math.max(
-                    3,
-                    (int) (region.height() * 0.12f)
+                    2,
+                    (int) (region.height() * 0.10f)
+                );
+
+                int originalLeft = Math.max(
+                    0,
+                    region.left - paddingX
+                );
+
+                int originalTop = Math.max(
+                    0,
+                    region.top - paddingY
+                );
+
+                int originalRight = Math.min(
+                    originalWidth,
+                    region.right + paddingX
+                );
+
+                int originalBottom = Math.min(
+                    originalHeight,
+                    region.bottom + paddingY
                 );
 
                 int left = clamp(
                     (int) Math.floor(
-                        (region.left - (double) paddingX) * scaleX
+                        originalLeft * (double) scaleX
                     ),
                     0,
                     processWidth - 1
@@ -200,36 +238,48 @@ public final class ImageTextRemover {
 
                 int top = clamp(
                     (int) Math.floor(
-                        (region.top - (double) paddingY) * scaleY
+                        originalTop * (double) scaleY
                     ),
                     0,
                     processHeight - 1
                 );
 
-                int right = clamp(
+                int rightExclusive = clamp(
                     (int) Math.ceil(
-                        (region.right + (double) paddingX) * scaleX
+                        originalRight * (double) scaleX
                     ),
                     0,
-                    processWidth - 1
+                    processWidth
                 );
 
-                int bottom = clamp(
+                int bottomExclusive = clamp(
                     (int) Math.ceil(
-                        (region.bottom + (double) paddingY) * scaleY
+                        originalBottom * (double) scaleY
                     ),
                     0,
-                    processHeight - 1
+                    processHeight
                 );
 
-                if (right <= left || bottom <= top) {
+                if (rightExclusive <= left ||
+                    bottomExclusive <= top) {
                     continue;
                 }
 
+                /*
+                 * OpenCV يرسم نقطة النهاية ضمن المستطيل،
+                 * لذلك نستخدم rightExclusive - 1 و
+                 * bottomExclusive - 1.
+                 */
                 Imgproc.rectangle(
                     mask,
-                    new Point(left, top),
-                    new Point(right, bottom),
+                    new Point(
+                        left,
+                        top
+                    ),
+                    new Point(
+                        rightExclusive - 1,
+                        bottomExclusive - 1
+                    ),
                     new Scalar(255),
                     -1
                 );
@@ -242,7 +292,6 @@ public final class ImageTextRemover {
                 return null;
             }
 
-            // إزالة النصوص باستخدام خوارزمية Telea.
             Photo.inpaint(
                 rgb,
                 mask,
@@ -255,15 +304,14 @@ public final class ImageTextRemover {
                 return null;
             }
 
-            // إعادة الصورة إلى صيغة RGBA.
             Imgproc.cvtColor(
                 restored,
                 restoredRgba,
                 Imgproc.COLOR_RGB2RGBA
             );
 
-            // إعادة قناة الشفافية الأصلية إن كانت موجودة.
             if (!alpha.empty()) {
+
                 Core.insertChannel(
                     alpha,
                     restoredRgba,
@@ -286,7 +334,6 @@ public final class ImageTextRemover {
                 return null;
             }
 
-            // إعادة الصورة إلى أبعادها الأصلية.
             if (processWidth == originalWidth &&
                 processHeight == originalHeight) {
 
@@ -316,7 +363,6 @@ public final class ImageTextRemover {
 
         } finally {
 
-            // تحرير موارد OpenCV.
             rgba.release();
             rgb.release();
             alpha.release();
@@ -324,7 +370,6 @@ public final class ImageTextRemover {
             restored.release();
             restoredRgba.release();
 
-            // عدم تحرير الصورة الأصلية هنا.
             if (workingBitmap != null &&
                 workingBitmap != source &&
                 !workingBitmap.isRecycled()) {
