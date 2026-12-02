@@ -10,6 +10,7 @@ import org.opencv.core.CvType;
 import org.opencv.core.Mat;
 import org.opencv.core.Point;
 import org.opencv.core.Scalar;
+import org.opencv.core.Core;
 import org.opencv.imgproc.Imgproc;
 import org.opencv.photo.Photo;
 
@@ -30,7 +31,7 @@ public final class ImageTextRemover {
 
         try {
             initialized = OpenCVLoader.initLocal();
-        } catch (Throwable error) {
+        } catch (LinkageError | RuntimeException error) {
             initialized = false;
         }
 
@@ -43,7 +44,6 @@ public final class ImageTextRemover {
 
     /**
      * Attempts to remove OCR regions from a bitmap.
-     *
      * The original bitmap is never modified.
      * Returns null if processing fails.
      */
@@ -51,6 +51,7 @@ public final class ImageTextRemover {
         Bitmap source,
         List<Rect> textRegions
     ) {
+
         if (source == null ||
             source.isRecycled() ||
             textRegions == null ||
@@ -80,16 +81,19 @@ public final class ImageTextRemover {
                 Imgproc.COLOR_RGBA2RGB
             );
 
-            mask = Mat.zeros(
+            mask.create(
                 rgb.rows(),
                 rgb.cols(),
                 CvType.CV_8UC1
             );
 
+            mask.setTo(Scalar.all(0));
+
             int imageWidth = source.getWidth();
             int imageHeight = source.getHeight();
 
             for (Rect region : textRegions) {
+
                 if (region == null || region.isEmpty()) {
                     continue;
                 }
@@ -137,7 +141,7 @@ public final class ImageTextRemover {
                 );
             }
 
-            if (CoreCount(mask) == 0) {
+            if (Core.countNonZero(mask) == 0) {
                 return null;
             }
 
@@ -168,7 +172,8 @@ public final class ImageTextRemover {
 
             return output;
 
-        } catch (Throwable error) {
+        } catch (Exception | LinkageError error) {
+
             if (output != null &&
                 !output.isRecycled()) {
                 output.recycle();
@@ -177,15 +182,12 @@ public final class ImageTextRemover {
             return null;
 
         } finally {
+
             rgba.release();
             rgb.release();
             mask.release();
             restored.release();
             restoredRgba.release();
         }
-    }
-
-    private static int CoreCount(Mat mask) {
-        return (int) org.opencv.core.Core.countNonZero(mask);
     }
 }
