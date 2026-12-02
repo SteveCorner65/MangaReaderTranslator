@@ -15,7 +15,7 @@ import android.text.TextPaint;
 import android.view.View;
 
 import java.util.ArrayList;
-import java.util.Collections;
+import java.util.Arrays;
 
 public class TranslationOverlayView extends View {
 
@@ -35,6 +35,9 @@ public class TranslationOverlayView extends View {
     private final ArrayList<OverlayLine> lines =
         new ArrayList<>();
 
+    private final ArrayList<Integer> backgroundColors =
+        new ArrayList<>();
+
     private final Paint backgroundPaint =
         new Paint(Paint.ANTI_ALIAS_FLAG);
 
@@ -48,14 +51,19 @@ public class TranslationOverlayView extends View {
 
     private boolean backgroundErased = false;
 
+    private static final int DEFAULT_BACKGROUND =
+        Color.rgb(250, 248, 242);
+
+    private static final int MIN_TEXT_SIZE = 8;
+
+    private static final int MAX_TEXT_SIZE = 42;
+
     public TranslationOverlayView(Context context) {
         super(context);
 
         setWillNotDraw(false);
 
-        backgroundPaint.setColor(
-            Color.rgb(250, 248, 242)
-        );
+        backgroundPaint.setColor(DEFAULT_BACKGROUND);
 
         textPaint.setColor(Color.BLACK);
 
@@ -68,34 +76,193 @@ public class TranslationOverlayView extends View {
     }
 
     public void setImageSize(int width, int height) {
+
         imageWidth = Math.max(0, width);
         imageHeight = Math.max(0, height);
+
         invalidate();
     }
 
     public void setSourceBitmap(Bitmap bitmap) {
+
+        if (sourceBitmap == bitmap) {
+            return;
+        }
+
         sourceBitmap = bitmap;
+
+        rebuildBackgroundColors();
+
         invalidate();
     }
 
     public void setBackgroundErased(boolean erased) {
+
         backgroundErased = erased;
+
         invalidate();
     }
 
     public void setLines(ArrayList<OverlayLine> newLines) {
+
         lines.clear();
+        backgroundColors.clear();
 
         if (newLines != null) {
-            lines.addAll(newLines);
+
+            for (OverlayLine line : newLines) {
+
+                if (line == null ||
+                    line.bounds == null ||
+                    line.text.trim().isEmpty()) {
+                    continue;
+                }
+
+                lines.add(line);
+            }
         }
+
+        rebuildBackgroundColors();
 
         invalidate();
     }
 
     public void clear() {
+
         lines.clear();
+        backgroundColors.clear();
+
         invalidate();
+    }
+
+    public void releaseSourceBitmap() {
+
+        sourceBitmap = null;
+
+        imageWidth = 0;
+        imageHeight = 0;
+
+        lines.clear();
+        backgroundColors.clear();
+
+        invalidate();
+    }
+
+    private void rebuildBackgroundColors() {
+
+        backgroundColors.clear();
+
+        for (OverlayLine line : lines) {
+
+            if (line == null || line.bounds == null) {
+
+                backgroundColors.add(DEFAULT_BACKGROUND);
+                continue;
+            }
+
+            backgroundColors.add(
+                estimateBackgroundColor(line.bounds)
+            );
+        }
+    }
+
+    private int medianColor(int[] values) {
+
+        if (values.length == 0) {
+            return DEFAULT_BACKGROUND;
+        }
+
+        Arrays.sort(values);
+
+        return values[values.length / 2];
+    }
+
+    private int estimateBackgroundColor(Rect bounds) {
+
+        Bitmap bitmap = sourceBitmap;
+
+        if (bitmap == null || bitmap.isRecycled()) {
+            return DEFAULT_BACKGROUND;
+        }
+
+        int width = bitmap.getWidth();
+        int height = bitmap.getHeight();
+
+        if (width <= 0 || height <= 0) {
+            return DEFAULT_BACKGROUND;
+        }
+
+        int gap = Math.max(
+            2,
+            Math.min(8, bounds.height() / 10)
+        );
+
+        int centerX = bounds.centerX();
+        int centerY = bounds.centerY();
+
+        int[][] positions = {
+            {bounds.left - gap, centerY},
+            {bounds.right + gap, centerY},
+            {centerX, bounds.top - gap},
+            {centerX, bounds.bottom + gap},
+            {bounds.left - gap, bounds.top - gap},
+            {bounds.right + gap, bounds.top - gap},
+            {bounds.left - gap, bounds.bottom + gap},
+            {bounds.right + gap, bounds.bottom + gap}
+        };
+
+        int[] red = new int[positions.length];
+        int[] green = new int[positions.length];
+        int[] blue = new int[positions.length];
+
+        int count = 0;
+
+        for (int[] point : positions) {
+
+            int x = point[0];
+            int y = point[1];
+
+            if (x < 0 || y < 0 ||
+                x >= width || y >= height) {
+                continue;
+            }
+
+            try {
+
+                int color = bitmap.getPixel(x, y);
+
+                red[count] = Color.red(color);
+                green[count] = Color.green(color);
+                blue[count] = Color.blue(color);
+
+                count++;
+
+            } catch (RuntimeException ignored) {
+                // Keep the default color if sampling fails.
+            }
+        }
+
+        if (count == 0) {
+            return DEFAULT_BACKGROUND;
+        }
+
+        return Color.rgb(
+            medianColor(Arrays.copyOf(red, count)),
+            medianColor(Arrays.copyOf(green, count)),
+            medianColor(Arrays.copyOf(blue, count))
+        );
+    }
+
+    private int getTextColor(int background) {
+
+        double luminance =
+            0.299 * Color.red(background) +
+            0.587 * Color.green(background) +
+            0.114 * Color.blue(background);
+
+        return luminance < 125
+            ? Color.WHITE
+            : Color.BLACK;
     }
 
     private StaticLayout createLayout(
@@ -103,6 +270,7 @@ public class TranslationOverlayView extends View {
         int width,
         float textSize
     ) {
+
         textPaint.setTextSize(textSize);
 
         return StaticLayout.Builder
@@ -127,94 +295,9 @@ public class TranslationOverlayView extends View {
             .build();
     }
 
-    private int medianColor(int[] values) {
-        java.util.Arrays.sort(values);
-        return values[values.length / 2];
-    }
-
-    private int estimateBackgroundColor(Rect bounds) {
-
-        if (sourceBitmap == null ||
-            sourceBitmap.isRecycled()) {
-            return Color.rgb(250, 248, 242);
-        }
-
-        int gap = Math.max(
-            2,
-            Math.min(8, bounds.height() / 10)
-        );
-
-        int centerX = bounds.centerX();
-        int centerY = bounds.centerY();
-
-        int[][] positions = {
-            {bounds.left - gap, centerY},
-            {bounds.right + gap, centerY},
-            {centerX, bounds.top - gap},
-            {centerX, bounds.bottom + gap},
-            {bounds.left - gap, bounds.top - gap},
-            {bounds.right + gap, bounds.top - gap},
-            {bounds.left - gap, bounds.bottom + gap},
-            {bounds.right + gap, bounds.bottom + gap}
-        };
-
-        ArrayList<Integer> red = new ArrayList<>();
-        ArrayList<Integer> green = new ArrayList<>();
-        ArrayList<Integer> blue = new ArrayList<>();
-
-        for (int[] point : positions) {
-
-            int x = point[0];
-            int y = point[1];
-
-            if (x < 0 || y < 0 ||
-                x >= sourceBitmap.getWidth() ||
-                y >= sourceBitmap.getHeight()) {
-                continue;
-            }
-
-            int color = sourceBitmap.getPixel(x, y);
-
-            red.add(Color.red(color));
-            green.add(Color.green(color));
-            blue.add(Color.blue(color));
-        }
-
-        if (red.isEmpty()) {
-            return Color.rgb(250, 248, 242);
-        }
-
-        int[] r = new int[red.size()];
-        int[] g = new int[green.size()];
-        int[] b = new int[blue.size()];
-
-        for (int i = 0; i < red.size(); i++) {
-            r[i] = red.get(i);
-            g[i] = green.get(i);
-            b[i] = blue.get(i);
-        }
-
-        return Color.rgb(
-            medianColor(r),
-            medianColor(g),
-            medianColor(b)
-        );
-    }
-
-    private int getTextColor(int background) {
-
-        double luminance =
-            0.299 * Color.red(background) +
-            0.587 * Color.green(background) +
-            0.114 * Color.blue(background);
-
-        return luminance < 125
-            ? Color.WHITE
-            : Color.BLACK;
-    }
-
     @Override
     protected void onDraw(Canvas canvas) {
+
         super.onDraw(canvas);
 
         if (imageWidth <= 0 ||
@@ -241,9 +324,12 @@ public class TranslationOverlayView extends View {
         canvas.translate(offsetX, offsetY);
         canvas.scale(scale, scale);
 
-        for (OverlayLine line : lines) {
+        for (int i = 0; i < lines.size(); i++) {
+
+            OverlayLine line = lines.get(i);
 
             if (line == null ||
+                line.bounds == null ||
                 line.text.trim().isEmpty() ||
                 line.bounds.isEmpty()) {
                 continue;
@@ -273,7 +359,9 @@ public class TranslationOverlayView extends View {
             );
 
             int sampledColor =
-                estimateBackgroundColor(line.bounds);
+                i < backgroundColors.size()
+                ? backgroundColors.get(i)
+                : DEFAULT_BACKGROUND;
 
             textPaint.setColor(
                 getTextColor(sampledColor)
@@ -281,14 +369,17 @@ public class TranslationOverlayView extends View {
 
             if (!backgroundErased) {
 
-                backgroundPaint.setColor(
-                    sampledColor
+                backgroundPaint.setColor(sampledColor);
+
+                float radius = Math.max(
+                    3f,
+                    box.height() * 0.12f
                 );
 
                 canvas.drawRoundRect(
                     background,
-                    Math.max(3f, box.height() * 0.12f),
-                    Math.max(3f, box.height() * 0.12f),
+                    radius,
+                    radius,
                     backgroundPaint
                 );
             }
@@ -304,8 +395,11 @@ public class TranslationOverlayView extends View {
             );
 
             float textSize = Math.max(
-                8f,
-                Math.min(box.height() * 0.72f, 42f)
+                MIN_TEXT_SIZE,
+                Math.min(
+                    box.height() * 0.72f,
+                    MAX_TEXT_SIZE
+                )
             );
 
             StaticLayout layout = createLayout(
@@ -316,9 +410,13 @@ public class TranslationOverlayView extends View {
 
             while (
                 layout.getHeight() > availableHeight &&
-                textSize > 8f
+                textSize > MIN_TEXT_SIZE
             ) {
-                textSize -= 1f;
+
+                textSize = Math.max(
+                    MIN_TEXT_SIZE,
+                    textSize - 1f
+                );
 
                 layout = createLayout(
                     line.text,
