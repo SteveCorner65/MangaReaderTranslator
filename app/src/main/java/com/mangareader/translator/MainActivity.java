@@ -176,10 +176,36 @@ extractedImages = images;
 
         } catch (Exception e) {
             pageInfo.setText("حدث خطأ أثناء استخراج الصور");
-        }
     });
 }
-    private void chooseImage() {
+
+//private void showReader() {
+    if (extractedImages.length() == 0) {
+        Toast.makeText(this, "استخرج صور الفصل أولاً",
+            Toast.LENGTH_SHORT).show();
+        return;
+    }
+
+    readerContainer.removeAllViews();
+
+    for (int i = 0; i < extractedImages.length(); i++) {
+        String imageUrl = extractedImages.optString(i);
+
+        TextView page = new TextView(this);
+        page.setText("صفحة " + (i + 1) + "\n" + imageUrl);
+        page.setTextColor(Color.WHITE);
+        page.setPadding(12, 16, 12, 16);
+
+        readerContainer.addView(page);
+    }
+
+    webView.setVisibility(WebView.GONE);
+    pageView.setVisibility(ImageView.GONE);
+    readerScroll.setVisibility(android.widget.ScrollView.VISIBLE);
+    pageInfo.setText("عدد الصور: " + extractedImages.length());
+}
+
+private void chooseImage() {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.setType("image/*");
         intent.addCategory(Intent.CATEGORY_OPENABLE);
