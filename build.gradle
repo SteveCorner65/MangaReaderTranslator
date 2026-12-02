@@ -1,31 +1,3 @@
-
 plugins {
-    id 'com.android.application'
-}
-
-android {
-    namespace 'com.mangareader.translator'
-    compileSdk 35
-
-    defaultConfig {
-        applicationId 'com.mangareader.translator'
-        minSdk 23
-        targetSdk 35
-        versionCode 1
-        versionName '1.0'
-    }
-}
-
-dependencies {
-    // OCR - English
-    implementation 'com.google.mlkit:text-recognition:16.0.1'
-
-    // OCR - Japanese
-    implementation 'com.google.mlkit:text-recognition-japanese:16.0.1'
-
-    // OCR - Korean
-    implementation 'com.google.mlkit:text-recognition-korean:16.0.1'
-
-    // Offline Translation
-    implementation 'com.google.mlkit:translate:17.0.3'
+    id 'com.android.application' version '8.7.3' apply false
 }
