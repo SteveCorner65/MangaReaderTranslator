@@ -38,12 +38,13 @@ public class TranslationOverlayView extends View {
         super(context);
         setWillNotDraw(false);
 
-        backgroundPaint.setColor(Color.argb(224, 250, 248, 242));
+        backgroundPaint.setColor(Color.rgb(250, 248, 242));
 
         textPaint.setColor(Color.BLACK);
         textPaint.setTextAlign(Paint.Align.RIGHT);
         textPaint.setTypeface(android.graphics.Typeface.create(
-            "sans-serif", android.graphics.Typeface.NORMAL
+            "sans-serif",
+            android.graphics.Typeface.NORMAL
         ));
     }
 
@@ -55,9 +56,11 @@ public class TranslationOverlayView extends View {
 
     public void setLines(ArrayList<OverlayLine> newLines) {
         lines.clear();
+
         if (newLines != null) {
             lines.addAll(newLines);
         }
+
         invalidate();
     }
 
@@ -66,12 +69,35 @@ public class TranslationOverlayView extends View {
         invalidate();
     }
 
+    private StaticLayout createLayout(
+        String text,
+        int width,
+        float textSize
+    ) {
+        textPaint.setTextSize(textSize);
+
+        return StaticLayout.Builder
+            .obtain(
+                text,
+                0,
+                text.length(),
+                textPaint,
+                Math.max(1, width)
+            )
+            .setAlignment(Layout.Alignment.ALIGN_CENTER)
+            .setTextDirection(TextDirectionHeuristics.RTL)
+            .setIncludePad(false)
+            .setMaxLines(5)
+            .build();
+    }
+
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
 
         if (imageWidth <= 0 || imageHeight <= 0 ||
-            getWidth() <= 0 || getHeight() <= 0 || lines.isEmpty()) {
+            getWidth() <= 0 || getHeight() <= 0 ||
+            lines.isEmpty()) {
             return;
         }
 
@@ -94,14 +120,19 @@ public class TranslationOverlayView extends View {
             }
 
             RectF box = new RectF(line.bounds);
-            box.intersect(0, 0, imageWidth, imageHeight);
-            if (box.isEmpty()) {
+
+            if (!box.intersect(0, 0, imageWidth, imageHeight)) {
                 continue;
             }
 
-            float padding = Math.max(2f, box.height() * 0.08f);
+            float padding = Math.max(3f, box.height() * 0.08f);
+
             RectF background = new RectF(box);
             background.inset(-padding, -padding);
+
+            canvas.save();
+
+            canvas.clipRect(background);
 
             canvas.drawRoundRect(
                 background,
@@ -110,31 +141,47 @@ public class TranslationOverlayView extends View {
                 backgroundPaint
             );
 
-            float availableWidth = Math.max(1f, box.width());
-            float textSize = Math.max(8f, box.height() * 0.82f);
-            textPaint.setTextSize(textSize);
+            float availableWidth = Math.max(
+                1f,
+                box.width() - padding * 2f
+            );
 
-            StaticLayout layout = StaticLayout.Builder
-                .obtain(
+            float availableHeight = Math.max(
+                1f,
+                box.height() - padding * 2f
+            );
+
+            float textSize = Math.max(
+                8f,
+                Math.min(box.height() * 0.75f, 42f)
+            );
+
+            StaticLayout layout = createLayout(
+                line.text,
+                (int) availableWidth,
+                textSize
+            );
+
+            while (layout.getHeight() > availableHeight &&
+                   textSize > 8f) {
+
+                textSize -= 1f;
+
+                layout = createLayout(
                     line.text,
-                    0,
-                    line.text.length(),
-                    textPaint,
-                    Math.max(1, (int) availableWidth)
-                )
-                .setAlignment(Layout.Alignment.ALIGN_CENTER)
-                .setTextDirection(TextDirectionHeuristics.RTL)
-                .setIncludePad(false)
-                .setMaxLines(3)
-                .build();
+                    (int) availableWidth,
+                    textSize
+                );
+            }
 
-            float layoutHeight = layout.getHeight();
-            float maxHeight = Math.max(box.height(), box.height() * 1.8f);
-            float y = box.centerY() - Math.min(layoutHeight, maxHeight) / 2f;
+            float x = box.left + padding;
 
-            canvas.save();
-            canvas.translate(box.left, y);
+            float y = box.centerY() -
+                layout.getHeight() / 2f;
+
+            canvas.translate(x, y);
             layout.draw(canvas);
+
             canvas.restore();
         }
 
