@@ -39,6 +39,7 @@ import java.util.Set;
 
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 
 import com.google.mlkit.vision.common.InputImage;
 import com.google.mlkit.vision.text.Text;
@@ -119,6 +120,20 @@ public class MainActivity extends Activity {
     private ArrayList<ArrayList<TranslatedLine>> pageTranslatedLines =
         new ArrayList<>();
 
+    // OCR cache: يحفظ النصوص ومواقعها لكل صفحة.
+    private ArrayList<ArrayList<TranslatedLine>> pageOcrCache =
+        new ArrayList<>();
+
+    private ArrayList<Boolean> pageOcrCompleted =
+        new ArrayList<>();
+
+    // يمنع محاولة إزالة النص أكثر من مرة.
+    private ArrayList<Boolean> pageTextRemovalAttempted =
+        new ArrayList<>();
+
+    private ArrayList<Boolean> pageTextRemoved =
+        new ArrayList<>();
+
     private ArrayList<Bitmap> pageBitmaps =
         new ArrayList<>();
 
@@ -171,25 +186,16 @@ public class MainActivity extends Activity {
     private void buildInterface() {
 
         root = new LinearLayout(this);
-
         root.setOrientation(LinearLayout.VERTICAL);
-
         root.setBackgroundColor(BG);
 
-
         buildHomeScreen();
-
         buildBrowserScreen();
-
         buildReaderScreen();
 
-
         root.addView(homePanel, matchParams());
-
         root.addView(browserPanel, matchParams());
-
         root.addView(readerPanel, matchParams());
-
 
         setContentView(root);
     }
@@ -210,7 +216,6 @@ public class MainActivity extends Activity {
             new GradientDrawable();
 
         drawable.setColor(color);
-
         drawable.setCornerRadius(24);
 
         drawable.setStroke(
@@ -227,9 +232,7 @@ public class MainActivity extends Activity {
         TextView text = new TextView(this);
 
         text.setText(value);
-
         text.setTextColor(WHITE);
-
         text.setTextSize(size);
 
         return text;
@@ -241,11 +244,8 @@ public class MainActivity extends Activity {
         Button button = new Button(this);
 
         button.setText(value);
-
         button.setTextColor(WHITE);
-
         button.setTextSize(14);
-
         button.setAllCaps(false);
 
         button.setBackgroundTintList(
@@ -259,38 +259,23 @@ public class MainActivity extends Activity {
     private void buildHomeScreen() {
 
         homePanel = new LinearLayout(this);
-
         homePanel.setOrientation(LinearLayout.VERTICAL);
-
         homePanel.setPadding(20, 28, 20, 20);
-
         homePanel.setBackgroundColor(BG);
 
-
         TextView title = makeText("Manga Reader", 27);
-
         title.setGravity(Gravity.CENTER);
-
         title.setTypeface(
             null,
             android.graphics.Typeface.BOLD
         );
-
         homePanel.addView(title);
 
-
         TextView subtitle = makeText("TRANSLATOR", 15);
-
-        subtitle.setTextColor(
-            Color.rgb(178, 132, 255)
-        );
-
+        subtitle.setTextColor(Color.rgb(178, 132, 255));
         subtitle.setGravity(Gravity.CENTER);
-
         subtitle.setPadding(0, 4, 0, 30);
-
         homePanel.addView(subtitle);
-
 
         TextView welcome = makeText(
             "اقرأ المانهوا بطريقتك",
@@ -303,25 +288,15 @@ public class MainActivity extends Activity {
         );
 
         welcome.setPadding(4, 0, 4, 12);
-
         homePanel.addView(welcome);
 
-
         urlInput = new EditText(this);
-
         urlInput.setSingleLine(true);
-
         urlInput.setHint("ضع رابط الفصل هنا");
-
         urlInput.setTextColor(WHITE);
-
         urlInput.setHintTextColor(Color.LTGRAY);
-
         urlInput.setPadding(16, 14, 16, 14);
-
-        urlInput.setBackground(
-            roundedBackground(CARD)
-        );
+        urlInput.setBackground(roundedBackground(CARD));
 
         urlInput.setInputType(
             android.text.InputType.TYPE_CLASS_TEXT |
@@ -329,7 +304,6 @@ public class MainActivity extends Activity {
         );
 
         homePanel.addView(urlInput);
-
 
         Button openButton = makeButton("فتح الفصل");
 
@@ -340,9 +314,7 @@ public class MainActivity extends Activity {
             );
 
         openParams.setMargins(0, 14, 0, 12);
-
         homePanel.addView(openButton, openParams);
-
 
         Button chooseButton =
             makeButton("اختيار صورة من الهاتف");
@@ -353,48 +325,31 @@ public class MainActivity extends Activity {
 
         homePanel.addView(chooseButton);
 
-
         TextView hint = makeText(
             "بعد فتح الفصل يمكنك استخراج الصور والانتقال إلى وضع القراءة.",
             13
         );
 
         hint.setTextColor(Color.LTGRAY);
-
         hint.setGravity(Gravity.CENTER);
-
         hint.setPadding(12, 25, 12, 0);
-
         homePanel.addView(hint);
 
-
-        openButton.setOnClickListener(
-            v -> openChapter()
-        );
-
-        chooseButton.setOnClickListener(
-            v -> chooseImage()
-        );
+        openButton.setOnClickListener(v -> openChapter());
+        chooseButton.setOnClickListener(v -> chooseImage());
     }
 
 
     private void buildBrowserScreen() {
 
         browserPanel = new LinearLayout(this);
-
         browserPanel.setOrientation(LinearLayout.VERTICAL);
-
         browserPanel.setPadding(12, 8, 12, 8);
-
         browserPanel.setBackgroundColor(BG);
 
-
         LinearLayout toolbar = new LinearLayout(this);
-
         toolbar.setGravity(Gravity.CENTER_VERTICAL);
-
         toolbar.setOrientation(LinearLayout.HORIZONTAL);
-
 
         Button backButton = makeButton("رجوع");
 
@@ -402,16 +357,10 @@ public class MainActivity extends Activity {
             android.content.res.ColorStateList.valueOf(CARD)
         );
 
-
-        TextView browserTitle =
-            makeText("تصفح الفصل", 18);
-
+        TextView browserTitle = makeText("تصفح الفصل", 18);
         browserTitle.setGravity(Gravity.CENTER);
 
-
-        Button extractButton =
-            makeButton("استخراج الصور");
-
+        Button extractButton = makeButton("استخراج الصور");
 
         toolbar.addView(backButton);
 
@@ -425,9 +374,7 @@ public class MainActivity extends Activity {
         );
 
         toolbar.addView(extractButton);
-
         browserPanel.addView(toolbar);
-
 
         pageInfo = makeText(
             "افتح الفصل لاستخراج صوره",
@@ -435,26 +382,18 @@ public class MainActivity extends Activity {
         );
 
         pageInfo.setGravity(Gravity.CENTER);
-
         pageInfo.setPadding(4, 8, 4, 8);
-
         browserPanel.addView(pageInfo);
 
-
-        Button readerButton =
-            makeButton("عرض صور الفصل");
-
+        Button readerButton = makeButton("عرض صور الفصل");
         browserPanel.addView(readerButton);
-
 
         webView = new WebView(this);
 
         WebSettings settings = webView.getSettings();
 
         settings.setJavaScriptEnabled(true);
-
         settings.setDomStorageEnabled(true);
-
         settings.setLoadsImagesAutomatically(true);
 
         settings.setMixedContentMode(
@@ -472,14 +411,12 @@ public class MainActivity extends Activity {
                 super.onPageFinished(view, url);
 
                 if (pageInfo != null) {
-
                     pageInfo.setText(
                         "تم فتح الصفحة. اضغط استخراج الصور."
                     );
                 }
             }
         });
-
 
         browserPanel.addView(
             webView,
@@ -490,40 +427,23 @@ public class MainActivity extends Activity {
             )
         );
 
-
-        backButton.setOnClickListener(
-            v -> showHome()
-        );
-
-        extractButton.setOnClickListener(
-            v -> extractImages()
-        );
-
-        readerButton.setOnClickListener(
-            v -> showReader()
-        );
+        backButton.setOnClickListener(v -> showHome());
+        extractButton.setOnClickListener(v -> extractImages());
+        readerButton.setOnClickListener(v -> showReader());
     }
 
 
     private void buildReaderScreen() {
 
         readerPanel = new LinearLayout(this);
-
         readerPanel.setOrientation(LinearLayout.VERTICAL);
-
         readerPanel.setBackgroundColor(BG);
-
         readerPanel.setPadding(8, 8, 8, 0);
 
-
         LinearLayout toolbar = new LinearLayout(this);
-
         toolbar.setGravity(Gravity.CENTER_VERTICAL);
-
         toolbar.setOrientation(LinearLayout.HORIZONTAL);
-
         toolbar.setPadding(4, 4, 4, 8);
-
 
         Button backButton = makeButton("رجوع");
 
@@ -531,20 +451,12 @@ public class MainActivity extends Activity {
             android.content.res.ColorStateList.valueOf(CARD)
         );
 
-
-        TextView readerTitle =
-            makeText("القارئ", 17);
-
+        TextView readerTitle = makeText("القارئ", 17);
         readerTitle.setGravity(Gravity.CENTER);
 
-
-        translateButton =
-            makeButton("ترجمة الفصل");
-
+        translateButton = makeButton("ترجمة الفصل");
         translateButton.setTextSize(12);
-
         translateButton.setEnabled(false);
-
 
         toolbar.addView(backButton);
 
@@ -558,9 +470,7 @@ public class MainActivity extends Activity {
         );
 
         toolbar.addView(translateButton);
-
         readerPanel.addView(toolbar);
-
 
         readerStatus = makeText(
             "افتح فصلاً واستخرج صوره أولاً",
@@ -568,30 +478,18 @@ public class MainActivity extends Activity {
         );
 
         readerStatus.setGravity(Gravity.CENTER);
-
         readerStatus.setPadding(4, 4, 4, 8);
-
         readerPanel.addView(readerStatus);
 
-
         readerScroll = new ScrollView(this);
-
         readerScroll.setFillViewport(true);
-
         readerScroll.setVerticalScrollBarEnabled(true);
 
-
         readerContainer = new LinearLayout(this);
-
-        readerContainer.setOrientation(
-            LinearLayout.VERTICAL
-        );
-
+        readerContainer.setOrientation(LinearLayout.VERTICAL);
         readerContainer.setBackgroundColor(BG);
 
-
         readerScroll.addView(readerContainer);
-
 
         readerPanel.addView(
             readerScroll,
@@ -602,14 +500,8 @@ public class MainActivity extends Activity {
             )
         );
 
-
-        backButton.setOnClickListener(
-            v -> showBrowser()
-        );
-
-        translateButton.setOnClickListener(
-            v -> translateChapter()
-        );
+        backButton.setOnClickListener(v -> showBrowser());
+        translateButton.setOnClickListener(v -> translateChapter());
     }
 
 
@@ -621,9 +513,7 @@ public class MainActivity extends Activity {
     private void showHome() {
 
         homePanel.setVisibility(View.VISIBLE);
-
         browserPanel.setVisibility(View.GONE);
-
         readerPanel.setVisibility(View.GONE);
     }
 
@@ -635,9 +525,7 @@ public class MainActivity extends Activity {
         }
 
         homePanel.setVisibility(View.GONE);
-
         browserPanel.setVisibility(View.VISIBLE);
-
         readerPanel.setVisibility(View.GONE);
     }
 
@@ -645,9 +533,7 @@ public class MainActivity extends Activity {
     private void showReaderScreen() {
 
         homePanel.setVisibility(View.GONE);
-
         browserPanel.setVisibility(View.GONE);
-
         readerPanel.setVisibility(View.VISIBLE);
     }
 
@@ -659,9 +545,7 @@ public class MainActivity extends Activity {
 
     private void openChapter() {
 
-        String url =
-            urlInput.getText().toString().trim();
-
+        String url = urlInput.getText().toString().trim();
 
         if (url.isEmpty()) {
 
@@ -674,16 +558,13 @@ public class MainActivity extends Activity {
             return;
         }
 
-
         if (!url.startsWith("https://") &&
             !url.startsWith("http://")) {
 
             url = "https://" + url;
         }
 
-
         Uri uri = Uri.parse(url);
-
 
         if (!"https".equalsIgnoreCase(uri.getScheme()) ||
             uri.getHost() == null ||
@@ -698,16 +579,12 @@ public class MainActivity extends Activity {
             return;
         }
 
-
         currentChapterUrl = uri.toString();
-
         extractedImages = new org.json.JSONArray();
-
 
         showBrowser();
 
         pageInfo.setText("جاري فتح الفصل...");
-
         webView.loadUrl(currentChapterUrl);
     }
 
@@ -723,51 +600,33 @@ public class MainActivity extends Activity {
             return;
         }
 
-
         pageInfo.setText("جاري البحث عن صور الفصل...");
-
 
         String script =
             "(function() {" +
-
             "var imgs = Array.from(document.querySelectorAll('img'));" +
-
             "var urls = [];" +
-
             "imgs.forEach(function(img) {" +
-
             "var candidates = [" +
-
             "img.currentSrc," +
             "img.getAttribute('data-src')," +
             "img.getAttribute('data-original')," +
             "img.getAttribute('data-lazy-src')," +
             "img.getAttribute('src')" +
-
             "];" +
-
             "var src = candidates.find(function(value) {" +
             "return value && value.trim().length > 0;" +
             "});" +
-
             "if (!src) return;" +
-
             "try {" +
-
             "var absolute = new URL(src, location.href).href;" +
-
             "if (absolute.indexOf('https://') === 0) {" +
             "urls.push(absolute);" +
             "}" +
-
             "} catch(e) {}" +
-
             "});" +
-
             "return JSON.stringify(urls);" +
-
             "})()";
-
 
         webView.evaluateJavascript(script, value -> {
 
@@ -776,41 +635,30 @@ public class MainActivity extends Activity {
                 Object decoded =
                     new org.json.JSONTokener(value).nextValue();
 
-
                 if (!(decoded instanceof String)) {
-
-                    pageInfo.setText(
-                        "تعذر قراءة روابط الصور."
-                    );
-
+                    pageInfo.setText("تعذر قراءة روابط الصور.");
                     return;
                 }
-
 
                 org.json.JSONArray found =
                     new org.json.JSONArray((String) decoded);
 
-
                 Set<String> uniqueImages =
                     new LinkedHashSet<>();
-
 
                 for (int i = 0; i < found.length(); i++) {
 
                     String imageUrl =
                         found.optString(i, "").trim();
 
-
                     if (imageUrl.startsWith("https://")) {
                         uniqueImages.add(imageUrl);
                     }
                 }
 
-
                 if (uniqueImages.isEmpty()) {
 
-                    extractedImages =
-                        new org.json.JSONArray();
+                    extractedImages = new org.json.JSONArray();
 
                     pageInfo.setText(
                         "لم يتم العثور على صور. جرّب تمرير الصفحة للأسفل ثم أعد الاستخراج."
@@ -818,7 +666,6 @@ public class MainActivity extends Activity {
 
                     return;
                 }
-
 
                 if (uniqueImages.size() > MAX_CHAPTER_PAGES) {
 
@@ -829,10 +676,7 @@ public class MainActivity extends Activity {
                     );
                 }
 
-
-                extractedImages =
-                    new org.json.JSONArray();
-
+                extractedImages = new org.json.JSONArray();
 
                 int count = 0;
 
@@ -843,17 +687,14 @@ public class MainActivity extends Activity {
                     }
 
                     extractedImages.put(imageUrl);
-
                     count++;
                 }
-
 
                 pageInfo.setText(
                     "تم العثور على " +
                     extractedImages.length() +
                     " صورة"
                 );
-
 
             } catch (Exception e) {
 
@@ -870,6 +711,23 @@ public class MainActivity extends Activity {
     // --------------------------------------------------
 
 
+    private void clearPageData() {
+
+        pageOverlays.clear();
+        pageTranslationViews.clear();
+        pageTranslatedLines.clear();
+
+        pageOcrCache.clear();
+        pageOcrCompleted.clear();
+        pageTextRemovalAttempted.clear();
+        pageTextRemoved.clear();
+
+        pageBitmaps.clear();
+        pageImageViews.clear();
+        pageLoadFinished.clear();
+    }
+
+
     private void showReader() {
 
         if (extractedImages.length() == 0) {
@@ -883,35 +741,18 @@ public class MainActivity extends Activity {
             return;
         }
 
-
         finishTranslation();
 
         readerGeneration++;
 
-
         readerContainer.removeAllViews();
 
-
-        pageOverlays.clear();
-
-        pageTranslationViews.clear();
-
-        pageTranslatedLines.clear();
-
-        pageBitmaps.clear();
-
-        pageImageViews.clear();
-
-        pageLoadFinished.clear();
-
+        clearPageData();
 
         translateButton.setEnabled(false);
-
         translateButton.setText("انتظر تحميل الصور");
 
-
         final int generation = readerGeneration;
-
 
         for (int i = 0; i < extractedImages.length(); i++) {
 
@@ -920,14 +761,10 @@ public class MainActivity extends Activity {
             String imageUrl =
                 extractedImages.optString(i);
 
-
             LinearLayout pageLayout =
                 new LinearLayout(this);
 
-            pageLayout.setOrientation(
-                LinearLayout.VERTICAL
-            );
-
+            pageLayout.setOrientation(LinearLayout.VERTICAL);
             pageLayout.setPadding(4, 4, 4, 14);
 
             pageLayout.setLayoutParams(
@@ -937,26 +774,18 @@ public class MainActivity extends Activity {
                 )
             );
 
-
             TextView loadingText = makeText(
                 "جاري تحميل الصفحة " + (i + 1),
                 13
             );
 
             loadingText.setGravity(Gravity.CENTER);
-
             loadingText.setPadding(8, 12, 8, 12);
 
-
-            FrameLayout imageFrame =
-                new FrameLayout(this);
-
+            FrameLayout imageFrame = new FrameLayout(this);
             imageFrame.setBackgroundColor(CARD);
 
-
-            ImageView pageImage =
-                new ImageView(this);
-
+            ImageView pageImage = new ImageView(this);
             pageImage.setBackgroundColor(CARD);
 
             pageImage.setScaleType(
@@ -965,25 +794,18 @@ public class MainActivity extends Activity {
 
             pageImage.setAdjustViewBounds(true);
 
-
             FrameLayout.LayoutParams imageParams =
                 new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT,
                     FrameLayout.LayoutParams.WRAP_CONTENT
                 );
 
-
-            imageFrame.addView(
-                pageImage,
-                imageParams
-            );
-
+            imageFrame.addView(pageImage, imageParams);
 
             TranslationOverlayView overlay =
                 new TranslationOverlayView(this);
 
             overlay.setClickable(false);
-
 
             FrameLayout.LayoutParams overlayParams =
                 new FrameLayout.LayoutParams(
@@ -991,12 +813,7 @@ public class MainActivity extends Activity {
                     FrameLayout.LayoutParams.MATCH_PARENT
                 );
 
-
-            imageFrame.addView(
-                overlay,
-                overlayParams
-            );
-
+            imageFrame.addView(overlay, overlayParams);
 
             TextView translationStatus =
                 makeText("بانتظار الترجمة", 12);
@@ -1008,34 +825,32 @@ public class MainActivity extends Activity {
             );
 
             translationStatus.setPadding(10, 8, 10, 8);
-
             translationStatus.setTextColor(Color.LTGRAY);
 
-
             pageLayout.addView(loadingText);
-
             pageLayout.addView(imageFrame);
-
             pageLayout.addView(translationStatus);
-
 
             readerContainer.addView(pageLayout);
 
-
             pageOverlays.add(overlay);
-
             pageTranslationViews.add(translationStatus);
 
             pageTranslatedLines.add(
                 new ArrayList<TranslatedLine>()
             );
 
+            pageOcrCache.add(
+                new ArrayList<TranslatedLine>()
+            );
+
+            pageOcrCompleted.add(false);
+            pageTextRemovalAttempted.add(false);
+            pageTextRemoved.add(false);
+
             pageBitmaps.add(null);
-
             pageImageViews.add(pageImage);
-
             pageLoadFinished.add(false);
-
 
             loadImageIntoView(
                 imageUrl,
@@ -1048,13 +863,11 @@ public class MainActivity extends Activity {
             );
         }
 
-
         readerStatus.setText(
             "جاري تجهيز " +
             extractedImages.length() +
             " صفحة..."
         );
-
 
         showReaderScreen();
     }
@@ -1076,51 +889,35 @@ public class MainActivity extends Activity {
 
             URL url = new URL(imageUrl);
 
-
-            if (!"https".equalsIgnoreCase(
-                url.getProtocol()
-            )) {
-
-                throw new Exception(
-                    "HTTPS required"
-                );
+            if (!"https".equalsIgnoreCase(url.getProtocol())) {
+                throw new Exception("HTTPS required");
             }
-
 
             connection =
                 (HttpURLConnection) url.openConnection();
 
-
             connection.setConnectTimeout(15000);
-
             connection.setReadTimeout(25000);
-
             connection.setInstanceFollowRedirects(true);
-
             connection.setUseCaches(true);
-
 
             connection.setRequestProperty(
                 "User-Agent",
                 "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36"
             );
 
-
             connection.setRequestProperty(
                 "Accept",
                 "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8"
             );
 
-
-            if (referer != null &&
-                !referer.trim().isEmpty()) {
+            if (referer != null && !referer.trim().isEmpty()) {
 
                 connection.setRequestProperty(
                     "Referer",
                     referer
                 );
             }
-
 
             try {
 
@@ -1139,98 +936,60 @@ public class MainActivity extends Activity {
                 // Cookies are optional.
             }
 
-
             connection.connect();
-
 
             if (connection.getResponseCode() !=
                 HttpURLConnection.HTTP_OK) {
 
-                throw new Exception(
-                    "Image loading failed"
-                );
+                throw new Exception("Image loading failed");
             }
 
+            URL finalUrl = connection.getURL();
 
-            URL finalUrl =
-                connection.getURL();
-
-
-            if (!"https".equalsIgnoreCase(
-                finalUrl.getProtocol()
-            )) {
-
-                throw new Exception(
-                    "Unsafe redirect"
-                );
+            if (!"https".equalsIgnoreCase(finalUrl.getProtocol())) {
+                throw new Exception("Unsafe redirect");
             }
 
-
-            int contentLength =
-                connection.getContentLength();
-
+            int contentLength = connection.getContentLength();
 
             if (contentLength > MAX_IMAGE_BYTES) {
-
-                throw new Exception(
-                    "Image too large"
-                );
+                throw new Exception("Image too large");
             }
-
 
             byte[] data;
 
-
             try (
-                InputStream input =
-                    connection.getInputStream();
-
-                ByteArrayOutputStream output =
-                    new ByteArrayOutputStream()
+                InputStream input = connection.getInputStream();
+                ByteArrayOutputStream output = new ByteArrayOutputStream()
             ) {
 
                 byte[] buffer = new byte[8192];
 
                 int count;
-
                 int total = 0;
-
 
                 while ((count = input.read(buffer)) != -1) {
 
                     total += count;
 
-
                     if (total > MAX_IMAGE_BYTES) {
-
-                        throw new Exception(
-                            "Image exceeds size limit"
-                        );
+                        throw new Exception("Image exceeds size limit");
                     }
 
-
-                    output.write(
-                        buffer,
-                        0,
-                        count
-                    );
+                    output.write(buffer, 0, count);
                 }
-
 
                 data = output.toByteArray();
             }
-
 
             if (data.length == 0) {
                 throw new Exception("Empty image");
             }
 
-
             BitmapFactory.Options bounds =
                 new BitmapFactory.Options();
 
             bounds.inJustDecodeBounds = true;
-
 
             BitmapFactory.decodeByteArray(
                 data,
@@ -1239,53 +998,37 @@ public class MainActivity extends Activity {
                 bounds
             );
 
-
-            if (bounds.outWidth <= 0 ||
-                bounds.outHeight <= 0) {
-
-                throw new Exception(
-                    "Invalid image dimensions"
-                );
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                throw new Exception("Invalid image dimensions");
             }
 
-
             int sample = 1;
-
 
             while (
                 bounds.outWidth / sample > 1400 ||
                 bounds.outHeight / sample > 4500
             ) {
-
                 sample *= 2;
             }
-
 
             BitmapFactory.Options options =
                 new BitmapFactory.Options();
 
             options.inSampleSize = sample;
+            options.inPreferredConfig = Bitmap.Config.ARGB_8888;
 
-            options.inPreferredConfig =
-                Bitmap.Config.ARGB_8888;
-
-
-            Bitmap bitmap =
-                BitmapFactory.decodeByteArray(
-                    data,
-                    0,
-                    data.length,
-                    options
-                );
-
+            Bitmap bitmap = BitmapFactory.decodeByteArray(
+                data,
+                0,
+                data.length,
+                options
+            );
 
             if (bitmap == null) {
                 throw new Exception("Image decoding failed");
             }
 
-
             return bitmap;
-
 
         } catch (Exception e) {
 
@@ -1310,84 +1053,79 @@ public class MainActivity extends Activity {
         String referer
     ) {
 
-        imageExecutor.execute(() -> {
+        try {
 
-            Bitmap bitmap =
-                downloadBitmap(imageUrl, referer);
+            imageExecutor.execute(() -> {
 
+                Bitmap bitmap =
+                    downloadBitmap(imageUrl, referer);
 
-            mainHandler.post(() -> {
+                mainHandler.post(() -> {
 
-                if (isFinishing() || isDestroyed()) {
-                    return;
-                }
+                    if (isFinishing() || isDestroyed() ||
+                        generation != readerGeneration ||
+                        pageIndex < 0 ||
+                        pageIndex >= pageBitmaps.size()) {
 
+                        if (bitmap != null && !bitmap.isRecycled()) {
+                            bitmap.recycle();
+                        }
 
-                if (generation != readerGeneration) {
-                    return;
-                }
+                        return;
+                    }
 
+                    pageLoadFinished.set(pageIndex, true);
 
-                if (pageIndex < 0 ||
-                    pageIndex >= pageBitmaps.size()) {
+                    if (bitmap != null) {
 
-                    return;
-                }
+                        pageBitmaps.set(pageIndex, bitmap);
 
+                        imageView.setImageBitmap(bitmap);
 
-                pageLoadFinished.set(
-                    pageIndex,
-                    true
+                        overlay.setSourceBitmap(bitmap);
+                        overlay.setBackgroundErased(false);
+
+                        overlay.setImageSize(
+                            bitmap.getWidth(),
+                            bitmap.getHeight()
+                        );
+
+                        loadingText.setVisibility(View.GONE);
+
+                        imageView.requestLayout();
+                        overlay.invalidate();
+
+                    } else {
+
+                        loadingText.setText(
+                            "تعذر تحميل هذه الصورة"
+                        );
+                    }
+
+                    updateImageLoadingStatus();
+                });
+            });
+
+        } catch (RejectedExecutionException error) {
+
+            if (pageIndex < pageLoadFinished.size()) {
+
+                pageLoadFinished.set(pageIndex, true);
+
+                loadingText.setText(
+                    "تعذر بدء تحميل الصورة"
                 );
 
-
-                if (bitmap != null) {
-
-                    pageBitmaps.set(
-                        pageIndex,
-                        bitmap
-                    );
-
-
-                    imageView.setImageBitmap(bitmap);
-
-
-                    overlay.setImageSize(
-                        bitmap.getWidth(),
-                        bitmap.getHeight()
-                    );
-
-
-                    loadingText.setVisibility(
-                        View.GONE
-                    );
-
-
-                    imageView.requestLayout();
-
-                    overlay.invalidate();
-
-
-                } else {
-
-                    loadingText.setText(
-                        "تعذر تحميل هذه الصورة"
-                    );
-                }
-
-
                 updateImageLoadingStatus();
-            });
-        });
+            }
+        }
     }
 
 
     private void updateImageLoadingStatus() {
 
         int finished = 0;
-
         int loaded = 0;
-
 
         for (int i = 0; i < pageLoadFinished.size(); i++) {
 
@@ -1400,9 +1138,7 @@ public class MainActivity extends Activity {
             }
         }
 
-
         int total = pageLoadFinished.size();
-
 
         if (finished < total) {
 
@@ -1414,33 +1150,23 @@ public class MainActivity extends Activity {
             );
 
             translateButton.setEnabled(false);
-
             return;
         }
-
 
         if (loaded == 0) {
 
-            readerStatus.setText(
-                "تعذر تحميل صور الفصل."
-            );
-
+            readerStatus.setText("تعذر تحميل صور الفصل.");
             translateButton.setEnabled(false);
-
             return;
         }
 
-
         translateButton.setEnabled(true);
-
         translateButton.setText("ترجمة الفصل");
-
 
         if (loaded == total) {
 
             readerStatus.setText(
-                "تم تجهيز جميع الصفحات: " +
-                loaded
+                "تم تجهيز جميع الصفحات: " + loaded
             );
 
         } else {
@@ -1474,7 +1200,6 @@ public class MainActivity extends Activity {
             return;
         }
 
-
         if (translationRunning) {
 
             Toast.makeText(
@@ -1486,9 +1211,8 @@ public class MainActivity extends Activity {
             return;
         }
 
-
-        if (pageOverlays.size() !=
-            extractedImages.length()) {
+        if (pageOverlays.size() != extractedImages.length() ||
+            pageOcrCache.size() != pageBitmaps.size()) {
 
             readerStatus.setText(
                 "تعذر تجهيز طبقات الترجمة. أعد فتح القارئ."
@@ -1496,7 +1220,6 @@ public class MainActivity extends Activity {
 
             return;
         }
-
 
         for (Boolean finished : pageLoadFinished) {
 
@@ -1510,20 +1233,7 @@ public class MainActivity extends Activity {
             }
         }
 
-
-        boolean hasImages = false;
-
-
-        for (Bitmap bitmap : pageBitmaps) {
-
-            if (bitmap != null) {
-                hasImages = true;
-                break;
-            }
-        }
-
-
-        if (!hasImages) {
+        if (!hasAtLeastOneLoadedImage()) {
 
             readerStatus.setText(
                 "لا توجد صور صالحة للترجمة."
@@ -1532,69 +1242,65 @@ public class MainActivity extends Activity {
             return;
         }
 
-
         translationRunning = true;
 
-        final int session =
-            ++translationSession;
-
+        final int session = ++translationSession;
 
         successfulTranslations = 0;
-
         failedTranslations = 0;
 
-
         translateButton.setEnabled(false);
-
         translateButton.setText("جاري الترجمة...");
-
 
         readerStatus.setText(
             "جاري تجهيز الترجمة الإنجليزية ← العربية"
         );
 
-
         for (int i = 0; i < pageOverlays.size(); i++) {
 
             pageOverlays.get(i).clear();
-
             pageTranslatedLines.get(i).clear();
+
+            Bitmap currentBitmap = pageBitmaps.get(i);
+
+            if (currentBitmap != null) {
+
+                pageOverlays.get(i).setSourceBitmap(currentBitmap);
+
+                pageOverlays.get(i).setImageSize(
+                    currentBitmap.getWidth(),
+                    currentBitmap.getHeight()
+                );
+            }
+
+            pageOverlays.get(i).setBackgroundErased(
+                pageTextRemoved.get(i)
+            );
 
             pageTranslationViews.get(i).setText(
                 "جاري تجهيز الصفحة للترجمة..."
             );
         }
 
-
         textRecognizer =
             TextRecognition.getClient(
                 TextRecognizerOptions.DEFAULT_OPTIONS
             );
 
-
         TranslatorOptions options =
             new TranslatorOptions.Builder()
-                .setSourceLanguage(
-                    TranslateLanguage.ENGLISH
-                )
-                .setTargetLanguage(
-                    TranslateLanguage.ARABIC
-                )
+                .setSourceLanguage(TranslateLanguage.ENGLISH)
+                .setTargetLanguage(TranslateLanguage.ARABIC)
                 .build();
 
-
-        translator =
-            Translation.getClient(options);
-
+        translator = Translation.getClient(options);
 
         DownloadConditions conditions =
             new DownloadConditions.Builder().build();
 
-
         readerStatus.setText(
             "جاري التحقق من نموذج الترجمة..."
         );
-
 
         translator.downloadModelIfNeeded(conditions)
 
@@ -1604,15 +1310,12 @@ public class MainActivity extends Activity {
                     return;
                 }
 
-
                 readerStatus.setText(
                     "بدأت ترجمة صفحات الفصل..."
                 );
 
-
                 translatePageAt(0, session);
             })
-
 
             .addOnFailureListener(e -> {
 
@@ -1637,6 +1340,52 @@ public class MainActivity extends Activity {
     }
 
 
+    private ArrayList<TranslatedLine> copyTranslationLines(
+        ArrayList<TranslatedLine> source
+    ) {
+
+        ArrayList<TranslatedLine> copy =
+            new ArrayList<>();
+
+        if (source == null) {
+            return copy;
+        }
+
+        for (TranslatedLine line : source) {
+
+            if (line == null || line.bounds == null) {
+                continue;
+            }
+
+            TranslatedLine cloned =
+                new TranslatedLine(
+                    line.originalText,
+                    line.bounds
+                );
+
+            // لا نعيد استخدام ترجمة جلسة قديمة.
+            cloned.translatedText = null;
+
+            copy.add(cloned);
+        }
+
+        return copy;
+    }
+
+
+    private boolean validPageIndex(int index) {
+
+        return index >= 0 &&
+            index < pageBitmaps.size() &&
+            index < pageOverlays.size() &&
+            index < pageTranslationViews.size() &&
+            index < pageOcrCache.size() &&
+            index < pageOcrCompleted.size() &&
+            index < pageTextRemovalAttempted.size() &&
+            index < pageTextRemoved.size();
+    }
+
+
     private void translatePageAt(
         int index,
         int session
@@ -1645,7 +1394,6 @@ public class MainActivity extends Activity {
         if (!isCurrentTranslation(session)) {
             return;
         }
-
 
         if (index >= pageBitmaps.size()) {
 
@@ -1657,10 +1405,8 @@ public class MainActivity extends Activity {
             );
 
             finishTranslation();
-
             return;
         }
-
 
         readerStatus.setText(
             "جاري تحليل وترجمة الصفحة " +
@@ -1669,7 +1415,6 @@ public class MainActivity extends Activity {
             pageBitmaps.size()
         );
 
-
         if (index < pageTranslationViews.size()) {
 
             pageTranslationViews.get(index).setText(
@@ -1677,10 +1422,7 @@ public class MainActivity extends Activity {
             );
         }
 
-
-        Bitmap bitmap =
-            pageBitmaps.get(index);
-
+        Bitmap bitmap = pageBitmaps.get(index);
 
         if (bitmap == null) {
 
@@ -1691,21 +1433,60 @@ public class MainActivity extends Activity {
                 );
             }
 
+            translatePageAt(index + 1, session);
+            return;
+        }
 
-            translatePageAt(
-                index + 1,
+        // إذا سبق تحليل الصفحة، نستخدم الذاكرة المحفوظة.
+        if (validPageIndex(index) &&
+            pageOcrCompleted.get(index)) {
+
+            ArrayList<TranslatedLine> cached =
+                copyTranslationLines(pageOcrCache.get(index));
+
+            pageTranslatedLines.set(index, cached);
+
+            TranslationOverlayView overlay =
+                pageOverlays.get(index);
+
+            overlay.setSourceBitmap(bitmap);
+
+            overlay.setBackgroundErased(
+                pageTextRemoved.get(index)
+            );
+
+            overlay.setImageSize(
+                bitmap.getWidth(),
+                bitmap.getHeight()
+            );
+
+            if (cached.isEmpty()) {
+
+                pageTranslationViews.get(index).setText(
+                    "لم يتم العثور على نص إنجليزي واضح في هذه الصفحة."
+                );
+
+                overlay.clear();
+
+                translatePageAt(index + 1, session);
+                return;
+            }
+
+            pageTranslationViews.get(index).setText(
+                "تم تحميل نتائج OCR المحفوظة. جاري الترجمة..."
+            );
+
+            translateRecognizedLines(
+                cached,
+                0,
+                index,
                 session
             );
 
             return;
         }
 
-
-        recognizeAndTranslate(
-            bitmap,
-            index,
-            session
-        );
+        recognizeAndTranslate(bitmap, index, session);
     }
 
 
@@ -1720,19 +1501,13 @@ public class MainActivity extends Activity {
         int session
     ) {
 
-        if (!isCurrentTranslation(session)) {
+        if (!isCurrentTranslation(session) ||
+            textRecognizer == null) {
             return;
         }
-
-
-        if (textRecognizer == null) {
-            return;
-        }
-
 
         InputImage image =
             InputImage.fromBitmap(bitmap, 0);
-
 
         textRecognizer.process(image)
 
@@ -1742,36 +1517,24 @@ public class MainActivity extends Activity {
                     return;
                 }
 
-
                 ArrayList<TranslatedLine> regions =
                     new ArrayList<>();
-
 
                 for (Text.TextBlock block :
                     visionText.getTextBlocks()) {
 
-
-                    Rect bounds =
-                        block.getBoundingBox();
-
+                    Rect bounds = block.getBoundingBox();
 
                     String original =
-                        normalizeOcrText(
-                            block.getText()
-                        );
-
+                        normalizeOcrText(block.getText());
 
                     if (bounds == null ||
                         original.isEmpty() ||
                         !containsEnglishLetters(original)) {
-
                         continue;
                     }
 
-
-                    Rect safeBounds =
-                        new Rect(bounds);
-
+                    Rect safeBounds = new Rect(bounds);
 
                     if (!safeBounds.intersect(
                         0,
@@ -1779,10 +1542,8 @@ public class MainActivity extends Activity {
                         bitmap.getWidth(),
                         bitmap.getHeight()
                     )) {
-
                         continue;
                     }
-
 
                     regions.add(
                         new TranslatedLine(
@@ -1792,24 +1553,30 @@ public class MainActivity extends Activity {
                     );
                 }
 
-
-                if (pageIndex >= pageTranslationViews.size() ||
-                    pageIndex >= pageTranslatedLines.size() ||
-                    pageIndex >= pageOverlays.size()) {
-
+                if (!validPageIndex(pageIndex)) {
                     return;
                 }
 
+                // نخزن نتائج OCR حتى لو كانت الصفحة بلا نص.
+                pageOcrCache.set(
+                    pageIndex,
+                    copyTranslationLines(regions)
+                );
+
+                pageOcrCompleted.set(pageIndex, true);
 
                 TranslationOverlayView overlay =
                     pageOverlays.get(pageIndex);
-
 
                 overlay.setImageSize(
                     bitmap.getWidth(),
                     bitmap.getHeight()
                 );
 
+                overlay.setSourceBitmap(bitmap);
+                overlay.setBackgroundErased(
+                    pageTextRemoved.get(pageIndex)
+                );
 
                 if (regions.isEmpty()) {
 
@@ -1819,55 +1586,219 @@ public class MainActivity extends Activity {
 
                     overlay.clear();
 
-
-                    translatePageAt(
-                        pageIndex + 1,
-                        session
-                    );
-
+                    translatePageAt(pageIndex + 1, session);
                     return;
                 }
 
-
                 pageTranslatedLines.set(
                     pageIndex,
-                    regions
+                    copyTranslationLines(regions)
                 );
-
 
                 pageTranslationViews.get(pageIndex).setText(
                     "تم العثور على " +
                     regions.size() +
-                    " كتلة نصية. جاري الترجمة..."
+                    " كتلة نصية. جاري تجهيز الصورة..."
                 );
 
-
-                translateRecognizedLines(
+                removeTextThenTranslate(
+                    bitmap,
                     regions,
-                    0,
                     pageIndex,
                     session
                 );
             })
-
 
             .addOnFailureListener(e -> {
 
                 if (isCurrentTranslation(session) &&
                     pageIndex < pageTranslationViews.size()) {
 
+                    // لا نضع pageOcrCompleted=true عند فشل OCR.
+                    // يمكن إعادة المحاولة في جلسة لاحقة.
                     pageTranslationViews.get(pageIndex).setText(
                         "تعذر التعرف على النص في هذه الصفحة."
                     );
 
-
-                    translatePageAt(
-                        pageIndex + 1,
-                        session
-                    );
+                    translatePageAt(pageIndex + 1, session);
                 }
             });
     }
+
+
+    // --------------------------------------------------
+    // IMAGE TEXT REMOVAL
+    // --------------------------------------------------
+
+
+    private void removeTextThenTranslate(
+        Bitmap bitmap,
+        ArrayList<TranslatedLine> regions,
+        int pageIndex,
+        int session
+    ) {
+
+        if (!isCurrentTranslation(session) ||
+            !validPageIndex(pageIndex)) {
+            return;
+        }
+
+        TranslationOverlayView overlay =
+            pageOverlays.get(pageIndex);
+
+        // لا نكرر عملية الإزالة لنفس الصفحة.
+        if (pageTextRemovalAttempted.get(pageIndex)) {
+
+            overlay.setSourceBitmap(bitmap);
+
+            overlay.setBackgroundErased(
+                pageTextRemoved.get(pageIndex)
+            );
+
+            translateRecognizedLines(
+                regions,
+                0,
+                pageIndex,
+                session
+            );
+
+            return;
+        }
+
+        pageTextRemovalAttempted.set(pageIndex, true);
+
+        ArrayList<Rect> bounds =
+            new ArrayList<>();
+
+        for (TranslatedLine line : regions) {
+
+            if (line != null && line.bounds != null) {
+                bounds.add(new Rect(line.bounds));
+            }
+        }
+
+        if (bounds.isEmpty()) {
+
+            overlay.setSourceBitmap(bitmap);
+            overlay.setBackgroundErased(false);
+
+            translateRecognizedLines(
+                regions,
+                0,
+                pageIndex,
+                session
+            );
+
+            return;
+        }
+
+        pageTranslationViews.get(pageIndex).setText(
+            "جاري محاولة إزالة النص الأصلي..."
+        );
+
+        try {
+
+            imageExecutor.execute(() -> {
+
+                Bitmap cleaned =
+                    ImageTextRemover.removeText(
+                        bitmap,
+                        bounds
+                    );
+
+                mainHandler.post(() -> {
+
+                    if (!isCurrentTranslation(session) ||
+                        !validPageIndex(pageIndex) ||
+                        pageBitmaps.get(pageIndex) != bitmap) {
+
+                        if (cleaned != null &&
+                            !cleaned.isRecycled()) {
+                            cleaned.recycle();
+                        }
+
+                        return;
+                    }
+
+                    if (cleaned != null &&
+                        !cleaned.isRecycled()) {
+
+                        // نستبدل الصورة بعد نجاح المعالجة فقط.
+                        pageBitmaps.set(pageIndex, cleaned);
+
+                        ImageView imageView =
+                            pageImageViews.get(pageIndex);
+
+                        imageView.setImageBitmap(cleaned);
+
+                        overlay.setSourceBitmap(cleaned);
+                        overlay.setBackgroundErased(true);
+
+                        overlay.setImageSize(
+                            cleaned.getWidth(),
+                            cleaned.getHeight()
+                        );
+
+                        pageTextRemoved.set(pageIndex, true);
+
+                        imageView.requestLayout();
+                        overlay.invalidate();
+
+                        // لم تعد الواجهة أو طبقة العرض تستخدم الأصل.
+                        if (bitmap != cleaned &&
+                            !bitmap.isRecycled()) {
+                            bitmap.recycle();
+                        }
+
+                    } else {
+
+                        // فشل OpenCV: نحتفظ بالأصل.
+                        pageTextRemoved.set(pageIndex, false);
+
+                        overlay.setSourceBitmap(bitmap);
+                        overlay.setBackgroundErased(false);
+
+                        overlay.setImageSize(
+                            bitmap.getWidth(),
+                            bitmap.getHeight()
+                        );
+                    }
+
+                    pageTranslatedLines.set(
+                        pageIndex,
+                        copyTranslationLines(regions)
+                    );
+
+                    translateRecognizedLines(
+                        regions,
+                        0,
+                        pageIndex,
+                        session
+                    );
+                });
+            });
+
+        } catch (RejectedExecutionException error) {
+
+            // إذا تعذر تشغيل مهمة OpenCV، نكمل بالنسخة الأصلية.
+            pageTextRemoved.set(pageIndex, false);
+
+            overlay.setSourceBitmap(bitmap);
+            overlay.setBackgroundErased(false);
+
+            translateRecognizedLines(
+                regions,
+                0,
+                pageIndex,
+                session
+            );
+        }
+    }
+
+
+    // --------------------------------------------------
+    // TEXT NORMALIZATION
+    // --------------------------------------------------
 
 
     private String normalizeOcrText(String text) {
@@ -1876,41 +1807,30 @@ public class MainActivity extends Activity {
             return "";
         }
 
-
         String normalized =
             text.replace("\r", "\n")
                 .replace('\u00A0', ' ')
                 .trim();
 
+        String[] lines = normalized.split("\n");
 
-        String[] lines =
-            normalized.split("\n");
-
-
-        StringBuilder result =
-            new StringBuilder();
-
+        StringBuilder result = new StringBuilder();
 
         for (String line : lines) {
 
             String clean =
-                line.trim()
-                    .replaceAll("[ \\t]+", " ");
-
+                line.trim().replaceAll("[ \\t]+", " ");
 
             if (clean.isEmpty()) {
                 continue;
             }
 
-
             if (result.length() > 0) {
                 result.append("\n");
             }
 
-
             result.append(clean);
         }
-
 
         return result.toString().trim();
     }
@@ -1922,19 +1842,15 @@ public class MainActivity extends Activity {
             return false;
         }
 
-
         for (int i = 0; i < text.length(); i++) {
 
             char c = text.charAt(i);
 
-
             if ((c >= 'A' && c <= 'Z') ||
                 (c >= 'a' && c <= 'z')) {
-
                 return true;
             }
         }
-
 
         return false;
     }
@@ -1956,11 +1872,9 @@ public class MainActivity extends Activity {
             return;
         }
 
-
         if (lineIndex >= lines.size()) {
 
             updatePageOverlay(pageIndex);
-
 
             if (pageIndex < pageTranslationViews.size()) {
 
@@ -1972,115 +1886,109 @@ public class MainActivity extends Activity {
                 );
             }
 
-
-            translatePageAt(
-                pageIndex + 1,
-                session
-            );
-
+            translatePageAt(pageIndex + 1, session);
             return;
         }
 
-
-        TranslatedLine line =
-            lines.get(lineIndex);
-
+        TranslatedLine line = lines.get(lineIndex);
 
         if (translator == null) {
             return;
         }
 
+        try {
 
-        translator.translate(line.originalText)
+            translator.translate(line.originalText)
 
-            .addOnSuccessListener(translatedText -> {
+                .addOnSuccessListener(translatedText -> {
 
-                if (!isCurrentTranslation(session)) {
-                    return;
-                }
+                    if (!isCurrentTranslation(session)) {
+                        return;
+                    }
 
+                    String cleanTranslation =
+                        translatedText == null
+                        ? ""
+                        : translatedText.trim();
 
-                String cleanTranslation =
-                    translatedText == null
-                    ? ""
-                    : translatedText.trim();
+                    if (!cleanTranslation.isEmpty() &&
+                        !cleanTranslation.equals(
+                            line.originalText.trim()
+                        )) {
 
+                        line.translatedText = cleanTranslation;
+                        successfulTranslations++;
 
-                if (!cleanTranslation.isEmpty() &&
-                    !cleanTranslation.equals(
-                        line.originalText.trim()
-                    )) {
+                    } else {
 
-                    line.translatedText =
-                        cleanTranslation;
+                        line.translatedText = null;
+                        failedTranslations++;
+                    }
 
-                    successfulTranslations++;
+                    updatePageOverlay(pageIndex);
 
-                } else {
+                    if (pageIndex < pageTranslationViews.size()) {
 
+                        pageTranslationViews.get(pageIndex).setText(
+                            "ترجمة الكتلة " +
+                            (lineIndex + 1) +
+                            " من " +
+                            lines.size()
+                        );
+                    }
+
+                    translateRecognizedLines(
+                        lines,
+                        lineIndex + 1,
+                        pageIndex,
+                        session
+                    );
+                })
+
+                .addOnFailureListener(e -> {
+
+                    if (!isCurrentTranslation(session)) {
+                        return;
+                    }
+
+                    // لا نعرض النص الإنجليزي عند فشل الترجمة.
                     line.translatedText = null;
-
                     failedTranslations++;
-                }
 
+                    updatePageOverlay(pageIndex);
 
-                updatePageOverlay(pageIndex);
+                    if (pageIndex < pageTranslationViews.size()) {
 
+                        pageTranslationViews.get(pageIndex).setText(
+                            "ترجمة الكتلة " +
+                            (lineIndex + 1) +
+                            " من " +
+                            lines.size()
+                        );
+                    }
 
-                if (pageIndex < pageTranslationViews.size()) {
-
-                    pageTranslationViews.get(pageIndex).setText(
-                        "ترجمة الكتلة " +
-                        (lineIndex + 1) +
-                        " من " +
-                        lines.size()
+                    translateRecognizedLines(
+                        lines,
+                        lineIndex + 1,
+                        pageIndex,
+                        session
                     );
-                }
+                });
 
+        } catch (RuntimeException error) {
 
-                translateRecognizedLines(
-                    lines,
-                    lineIndex + 1,
-                    pageIndex,
-                    session
-                );
-            })
+            line.translatedText = null;
+            failedTranslations++;
 
+            updatePageOverlay(pageIndex);
 
-            .addOnFailureListener(e -> {
-
-                if (!isCurrentTranslation(session)) {
-                    return;
-                }
-
-
-                // لا نعرض النص الإنجليزي عند فشل الترجمة.
-                line.translatedText = null;
-
-                failedTranslations++;
-
-
-                updatePageOverlay(pageIndex);
-
-
-                if (pageIndex < pageTranslationViews.size()) {
-
-                    pageTranslationViews.get(pageIndex).setText(
-                        "ترجمة الكتلة " +
-                        (lineIndex + 1) +
-                        " من " +
-                        lines.size()
-                    );
-                }
-
-
-                translateRecognizedLines(
-                    lines,
-                    lineIndex + 1,
-                    pageIndex,
-                    session
-                );
-            });
+            translateRecognizedLines(
+                lines,
+                lineIndex + 1,
+                pageIndex,
+                session
+            );
+        }
     }
 
 
@@ -2094,18 +2002,14 @@ public class MainActivity extends Activity {
         if (pageIndex < 0 ||
             pageIndex >= pageOverlays.size() ||
             pageIndex >= pageTranslatedLines.size()) {
-
             return;
         }
-
 
         ArrayList<TranslatedLine> translatedLines =
             pageTranslatedLines.get(pageIndex);
 
-
         ArrayList<TranslationOverlayView.OverlayLine> overlayLines =
             new ArrayList<>();
-
 
         for (TranslatedLine line : translatedLines) {
 
@@ -2113,10 +2017,8 @@ public class MainActivity extends Activity {
                 line.translatedText == null ||
                 line.translatedText.trim().isEmpty() ||
                 line.bounds == null) {
-
                 continue;
             }
-
 
             overlayLines.add(
                 new TranslationOverlayView.OverlayLine(
@@ -2126,10 +2028,7 @@ public class MainActivity extends Activity {
             );
         }
 
-
-        pageOverlays.get(pageIndex).setLines(
-            overlayLines
-        );
+        pageOverlays.get(pageIndex).setLines(overlayLines);
     }
 
 
@@ -2143,18 +2042,13 @@ public class MainActivity extends Activity {
         Intent intent =
             new Intent(Intent.ACTION_OPEN_DOCUMENT);
 
-
         intent.setType("image/*");
 
         intent.addCategory(
             Intent.CATEGORY_OPENABLE
         );
 
-
-        startActivityForResult(
-            intent,
-            PICK_IMAGE
-        );
+        startActivityForResult(intent, PICK_IMAGE);
     }
 
 
@@ -2171,15 +2065,11 @@ public class MainActivity extends Activity {
             data
         );
 
-
         if (requestCode == PICK_IMAGE &&
             resultCode == RESULT_OK &&
             data != null) {
 
-
-            Uri imageUri =
-                data.getData();
-
+            Uri imageUri = data.getData();
 
             if (imageUri != null) {
 
@@ -2187,35 +2077,18 @@ public class MainActivity extends Activity {
 
                 readerGeneration++;
 
-
                 extractedImages =
                     new org.json.JSONArray();
 
-
                 readerContainer.removeAllViews();
 
-
-                pageOverlays.clear();
-
-                pageTranslationViews.clear();
-
-                pageTranslatedLines.clear();
-
-                pageBitmaps.clear();
-
-                pageImageViews.clear();
-
-                pageLoadFinished.clear();
-
+                clearPageData();
 
                 translateButton.setEnabled(false);
-
                 translateButton.setText("ترجمة الفصل");
-
 
                 ImageView selectedImage =
                     new ImageView(this);
-
 
                 selectedImage.setAdjustViewBounds(true);
 
@@ -2223,9 +2096,7 @@ public class MainActivity extends Activity {
                     ImageView.ScaleType.FIT_CENTER
                 );
 
-
                 selectedImage.setImageURI(imageUri);
-
 
                 readerContainer.addView(
                     selectedImage,
@@ -2235,24 +2106,17 @@ public class MainActivity extends Activity {
                     )
                 );
 
-
                 TextView note = makeText(
                     "ترجمة الصور المختارة من الهاتف ستضاف في مرحلة لاحقة.",
                     13
                 );
 
                 note.setGravity(Gravity.CENTER);
-
                 note.setPadding(8, 16, 8, 16);
-
 
                 readerContainer.addView(note);
 
-
-                readerStatus.setText(
-                    "صورة من الهاتف"
-                );
-
+                readerStatus.setText("صورة من الهاتف");
 
                 showReaderScreen();
             }
@@ -2268,9 +2132,7 @@ public class MainActivity extends Activity {
     private void finishTranslation() {
 
         translationRunning = false;
-
         translationSession++;
-
 
         if (translateButton != null) {
 
@@ -2280,24 +2142,18 @@ public class MainActivity extends Activity {
                 allImagesFinished()
             );
 
-            translateButton.setText(
-                "ترجمة الفصل"
-            );
+            translateButton.setText("ترجمة الفصل");
         }
-
 
         if (textRecognizer != null) {
 
             textRecognizer.close();
-
             textRecognizer = null;
         }
-
 
         if (translator != null) {
 
             translator.close();
-
             translator = null;
         }
     }
@@ -2307,7 +2163,7 @@ public class MainActivity extends Activity {
 
         for (Bitmap bitmap : pageBitmaps) {
 
-            if (bitmap != null) {
+            if (bitmap != null && !bitmap.isRecycled()) {
                 return true;
             }
         }
@@ -2355,40 +2211,30 @@ public class MainActivity extends Activity {
         translationRunning = false;
 
         translationSession++;
-
         readerGeneration++;
 
-
         imageExecutor.shutdownNow();
-
 
         if (textRecognizer != null) {
 
             textRecognizer.close();
-
             textRecognizer = null;
         }
-
 
         if (translator != null) {
 
             translator.close();
-
             translator = null;
         }
-
 
         if (webView != null) {
 
             webView.stopLoading();
-
             webView.loadUrl("about:blank");
-
             webView.destroy();
 
             webView = null;
         }
-
 
         super.onDestroy();
     }
