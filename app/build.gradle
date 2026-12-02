@@ -1,3 +1,4 @@
+
 plugins {
     id 'com.android.application'
 }
@@ -16,15 +17,9 @@ android {
 }
 
 dependencies {
-    // OCR - English
+    // English OCR
     implementation 'com.google.mlkit:text-recognition:16.0.1'
 
-    // OCR - Japanese
-    implementation 'com.google.mlkit:text-recognition-japanese:16.0.1'
-
-    // OCR - Korean
-    implementation 'com.google.mlkit:text-recognition-korean:16.0.1'
-
-    // Arabic translation
+    // English to Arabic translation
     implementation 'com.google.mlkit:translate:17.0.3'
 }
