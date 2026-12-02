@@ -1,3 +1,4 @@
+
 package com.mangareader.translator;
 
 import android.content.Context;
@@ -484,7 +485,9 @@ public class TranslationOverlayView extends View {
             int y = top +
                 Math.round((bottom - top) * fraction);
 
-            int[] samples = {
+            // التصحيح: كل عنصر هنا عبارة عن int[]
+            // لذلك نوع المصفوفة الكاملة هو int[][].
+            int[][] samples = {
                 getPixelColor(x, top - sampleY),
                 getPixelColor(x, bottom + sampleY),
                 getPixelColor(left - sampleX, y),
