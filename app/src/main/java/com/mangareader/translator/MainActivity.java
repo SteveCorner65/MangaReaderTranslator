@@ -6,7 +6,10 @@ import android.os.Bundle;
 import android.content.Intent;
 import android.net.Uri;
 import android.graphics.Color;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.view.Gravity;
+import android.view.View;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
@@ -15,6 +18,14 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.os.Handler;
+import android.os.Looper;
+
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
 
@@ -29,6 +40,12 @@ public class MainActivity extends Activity {
 
     private org.json.JSONArray extractedImages =
         new org.json.JSONArray();
+
+    private ExecutorService imageExecutor =
+        Executors.newFixedThreadPool(2);
+
+    private Handler mainHandler =
+        new Handler(Looper.getMainLooper());
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -64,7 +81,7 @@ public class MainActivity extends Activity {
         root.addView(extractButton);
 
         Button readerButton = new Button(this);
-        readerButton.setText("عرض قائمة الصور");
+        readerButton.setText("عرض صور الفصل");
         root.addView(readerButton);
 
         Button chooseButton = new Button(this);
@@ -88,7 +105,7 @@ public class MainActivity extends Activity {
         readerContainer.setBackgroundColor(Color.rgb(23, 20, 33));
 
         readerScroll.addView(readerContainer);
-        readerScroll.setVisibility(android.widget.ScrollView.GONE);
+        readerScroll.setVisibility(View.GONE);
 
         root.addView(readerScroll, new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
@@ -110,7 +127,7 @@ public class MainActivity extends Activity {
         webView = new WebView(this);
         webView.getSettings().setJavaScriptEnabled(true);
         webView.setWebViewClient(new WebViewClient());
-        webView.setVisibility(WebView.GONE);
+        webView.setVisibility(View.GONE);
 
         root.addView(webView, new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
@@ -154,16 +171,16 @@ public class MainActivity extends Activity {
             return;
         }
 
-        readerScroll.setVisibility(android.widget.ScrollView.GONE);
-        pageView.setVisibility(ImageView.GONE);
-        webView.setVisibility(WebView.VISIBLE);
+        readerScroll.setVisibility(View.GONE);
+        pageView.setVisibility(View.GONE);
+        webView.setVisibility(View.VISIBLE);
 
         pageInfo.setText("جاري فتح الفصل...");
         webView.loadUrl(url);
     }
 
     private void extractImages() {
-        if (webView.getVisibility() != WebView.VISIBLE) {
+        if (webView.getVisibility() != View.VISIBLE) {
             Toast.makeText(this, "افتح الفصل أولاً",
                 Toast.LENGTH_SHORT).show();
             return;
@@ -175,7 +192,7 @@ public class MainActivity extends Activity {
             "return JSON.stringify(imgs.map(function(img) {" +
             "return img.currentSrc || img.src;" +
             "}).filter(function(src) {" +
-            "return src && /^https?:/.test(src);" +
+            "return src && /^https:/i.test(src);" +
             "}));" +
             "})()";
 
@@ -216,23 +233,141 @@ public class MainActivity extends Activity {
         for (int i = 0; i < extractedImages.length(); i++) {
             String imageUrl = extractedImages.optString(i);
 
-            TextView page = new TextView(this);
-            page.setText("صفحة " + (i + 1) + "\n" + imageUrl);
-            page.setTextColor(Color.WHITE);
-            page.setPadding(12, 16, 12, 16);
+            ImageView pageImage = new ImageView(this);
+            pageImage.setBackgroundColor(Color.rgb(40, 36, 52));
+            pageImage.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            pageImage.setAdjustViewBounds(true);
 
-            readerContainer.addView(page);
+            TextView loadingText = new TextView(this);
+            loadingText.setText("جاري تحميل الصفحة " + (i + 1));
+            loadingText.setTextColor(Color.WHITE);
+            loadingText.setGravity(Gravity.CENTER);
+
+            readerContainer.addView(loadingText);
+
+            readerContainer.addView(pageImage,
+                new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            );
+
+            loadImageIntoView(imageUrl, pageImage, loadingText);
         }
 
-        webView.setVisibility(WebView.GONE);
-        pageView.setVisibility(ImageView.GONE);
-        readerScroll.setVisibility(
-            android.widget.ScrollView.VISIBLE
-        );
+        webView.setVisibility(View.GONE);
+        pageView.setVisibility(View.GONE);
+        readerScroll.setVisibility(View.VISIBLE);
 
         pageInfo.setText(
             "عدد الصور: " + extractedImages.length()
         );
+    }
+
+    private void loadImageIntoView(
+        String imageUrl,
+        ImageView imageView,
+        TextView loadingText
+    ) {
+        imageExecutor.execute(() -> {
+            Bitmap bitmap = null;
+            HttpURLConnection connection = null;
+
+            try {
+                URL url = new URL(imageUrl);
+
+                if (!"https".equalsIgnoreCase(url.getProtocol())) {
+                    throw new Exception("HTTPS required");
+                }
+
+                connection =
+                    (HttpURLConnection) url.openConnection();
+
+                connection.setConnectTimeout(15000);
+                connection.setReadTimeout(20000);
+                connection.setInstanceFollowRedirects(true);
+                connection.connect();
+
+                if (connection.getResponseCode() != 200) {
+                    throw new Exception("Image loading failed");
+                }
+
+                try (
+                    InputStream input = connection.getInputStream();
+                    java.io.ByteArrayOutputStream output =
+                        new java.io.ByteArrayOutputStream()
+                ) {
+                    byte[] buffer = new byte[8192];
+                    int count;
+                    int total = 0;
+
+                    while ((count = input.read(buffer)) != -1) {
+                        total += count;
+
+                        if (total > 12 * 1024 * 1024) {
+                            throw new Exception("Image too large");
+                        }
+
+                        output.write(buffer, 0, count);
+                    }
+
+                    byte[] data = output.toByteArray();
+
+                    BitmapFactory.Options bounds =
+                        new BitmapFactory.Options();
+
+                    bounds.inJustDecodeBounds = true;
+
+                    BitmapFactory.decodeByteArray(
+                        data, 0, data.length, bounds
+                    );
+
+                    if (bounds.outWidth <= 0 ||
+                        bounds.outHeight <= 0) {
+                        throw new Exception("Invalid image");
+                    }
+
+                    int sample = 1;
+
+                    while (bounds.outWidth / sample > 1200 ||
+                           bounds.outHeight / sample > 3500) {
+                        sample *= 2;
+                    }
+
+                    BitmapFactory.Options options =
+                        new BitmapFactory.Options();
+
+                    options.inSampleSize = sample;
+
+                    bitmap = BitmapFactory.decodeByteArray(
+                        data, 0, data.length, options
+                    );
+                }
+
+            } catch (Exception e) {
+                bitmap = null;
+
+            } finally {
+                if (connection != null) {
+                    connection.disconnect();
+                }
+            }
+
+            Bitmap result = bitmap;
+
+            mainHandler.post(() -> {
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+
+                if (result != null) {
+                    imageView.setImageBitmap(result);
+                    loadingText.setVisibility(View.GONE);
+                } else {
+                    loadingText.setText("تعذر تحميل هذه الصورة");
+                }
+            });
+        });
     }
 
     private void chooseImage() {
@@ -257,11 +392,9 @@ public class MainActivity extends Activity {
             Uri imageUri = data.getData();
 
             if (imageUri != null) {
-                webView.setVisibility(WebView.GONE);
-                readerScroll.setVisibility(
-                    android.widget.ScrollView.GONE
-                );
-                pageView.setVisibility(ImageView.VISIBLE);
+                webView.setVisibility(View.GONE);
+                readerScroll.setVisibility(View.GONE);
+                pageView.setVisibility(View.VISIBLE);
                 pageView.setImageURI(imageUri);
                 pageInfo.setText("تم تحميل صفحة المانهوا");
             }
@@ -271,15 +404,13 @@ public class MainActivity extends Activity {
     @Override
     public void onBackPressed() {
         if (readerScroll != null &&
-            readerScroll.getVisibility() == android.view.View.VISIBLE) {
+            readerScroll.getVisibility() == View.VISIBLE) {
 
-            readerScroll.setVisibility(
-                android.widget.ScrollView.GONE
-            );
-            webView.setVisibility(WebView.VISIBLE);
+            readerScroll.setVisibility(View.GONE);
+            webView.setVisibility(View.VISIBLE);
 
         } else if (webView != null &&
-            webView.getVisibility() == WebView.VISIBLE &&
+            webView.getVisibility() == View.VISIBLE &&
             webView.canGoBack()) {
 
             webView.goBack();
@@ -291,9 +422,12 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        imageExecutor.shutdownNow();
+
         if (webView != null) {
             webView.destroy();
         }
+
         super.onDestroy();
     }
 }
