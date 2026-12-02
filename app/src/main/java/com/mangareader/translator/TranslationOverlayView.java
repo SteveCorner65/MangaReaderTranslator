@@ -1,4 +1,3 @@
-
 package com.mangareader.translator;
 
 import android.content.Context;
@@ -21,8 +20,8 @@ public class TranslationOverlayView extends View {
 
     public static class OverlayLine {
 
-        public String text;
-        public Rect bounds;
+        public final String text;
+        public final Rect bounds;
 
         public OverlayLine(String text, Rect bounds) {
             this.text = text == null ? "" : text;
@@ -45,13 +44,11 @@ public class TranslationOverlayView extends View {
     private final Paint backgroundPaint =
         new Paint(Paint.ANTI_ALIAS_FLAG);
 
-    private final Paint textPaint =
-        new Paint(Paint.ANTI_ALIAS_FLAG);
-
-    private final TextPaint layoutPaint =
+    private final TextPaint textPaint =
         new TextPaint(Paint.ANTI_ALIAS_FLAG);
 
-    private final RectF drawingRect = new RectF();
+    private final RectF drawingRect =
+        new RectF();
 
     private final int minimumTextSize;
     private final int maximumTextSize;
@@ -65,23 +62,21 @@ public class TranslationOverlayView extends View {
             getResources().getDisplayMetrics().density;
 
         minimumTextSize =
-            Math.max(8, (int) (10 * density));
+            Math.max(8, (int) (9 * density));
 
         maximumTextSize =
-            Math.max(16, (int) (30 * density));
+            Math.max(16, (int) (28 * density));
 
-        layoutPaint.setTypeface(
+        textPaint.setTypeface(
             Typeface.create(
                 "sans-serif",
                 Typeface.BOLD
             )
         );
 
-        layoutPaint.setTextAlign(Paint.Align.CENTER);
+        textPaint.setTextAlign(Paint.Align.CENTER);
 
         backgroundPaint.setStyle(Paint.Style.FILL);
-
-        textPaint.setStyle(Paint.Style.FILL);
     }
 
     public void setImageSize(int width, int height) {
@@ -100,6 +95,8 @@ public class TranslationOverlayView extends View {
 
         if (bitmap == null || bitmap.isRecycled()) {
             sourceBitmap = null;
+            imageWidth = 0;
+            imageHeight = 0;
             invalidate();
             return;
         }
@@ -115,7 +112,6 @@ public class TranslationOverlayView extends View {
     public void setBackgroundErased(boolean erased) {
 
         backgroundErased = erased;
-
         invalidate();
     }
 
@@ -137,7 +133,7 @@ public class TranslationOverlayView extends View {
 
                 lines.add(
                     new OverlayLine(
-                        line.text,
+                        line.text.trim(),
                         line.bounds
                     )
                 );
@@ -150,17 +146,15 @@ public class TranslationOverlayView extends View {
     public void clear() {
 
         lines.clear();
-
         invalidate();
     }
 
     public void releaseSourceBitmap() {
 
         // الصورة مملوكة لـ MainActivity.
-        // نفصل المرجع فقط ولا نحذف الصورة الأصلية.
+        // نفصل المرجع فقط ولا نستدعي recycle.
 
         sourceBitmap = null;
-
         imageWidth = 0;
         imageHeight = 0;
 
@@ -180,13 +174,33 @@ public class TranslationOverlayView extends View {
             return;
         }
 
-        float scaleX =
-            (float) getWidth() / imageWidth;
+        /*
+         * مطابقة FIT_CENTER:
+         * نستخدم مقياساً موحداً ونحسب الإزاحة
+         * حتى تبقى إحداثيات OCR فوق الصورة نفسها.
+         */
+        float scale = Math.min(
+            (float) getWidth() / imageWidth,
+            (float) getHeight() / imageHeight
+        );
 
-        float scaleY =
-            (float) getHeight() / imageHeight;
+        float drawnWidth = imageWidth * scale;
+        float drawnHeight = imageHeight * scale;
+
+        float offsetX =
+            (getWidth() - drawnWidth) / 2f;
+
+        float offsetY =
+            (getHeight() - drawnHeight) / 2f;
 
         canvas.save();
+
+        canvas.clipRect(
+            offsetX,
+            offsetY,
+            offsetX + drawnWidth,
+            offsetY + drawnHeight
+        );
 
         for (OverlayLine line : lines) {
 
@@ -199,8 +213,9 @@ public class TranslationOverlayView extends View {
             drawTranslatedLine(
                 canvas,
                 line,
-                scaleX,
-                scaleY
+                scale,
+                offsetX,
+                offsetY
             );
         }
 
@@ -210,16 +225,24 @@ public class TranslationOverlayView extends View {
     private void drawTranslatedLine(
         Canvas canvas,
         OverlayLine line,
-        float scaleX,
-        float scaleY
+        float scale,
+        float offsetX,
+        float offsetY
     ) {
 
         Rect bounds = line.bounds;
 
-        float left = bounds.left * scaleX;
-        float top = bounds.top * scaleY;
-        float right = bounds.right * scaleX;
-        float bottom = bounds.bottom * scaleY;
+        float left =
+            bounds.left * scale + offsetX;
+
+        float top =
+            bounds.top * scale + offsetY;
+
+        float right =
+            bounds.right * scale + offsetX;
+
+        float bottom =
+            bounds.bottom * scale + offsetY;
 
         if (right <= left || bottom <= top) {
             return;
@@ -242,16 +265,18 @@ public class TranslationOverlayView extends View {
         );
 
         drawingRect.left =
-            Math.max(0, drawingRect.left);
+            Math.max(offsetX, drawingRect.left);
 
         drawingRect.top =
-            Math.max(0, drawingRect.top);
+            Math.max(offsetY, drawingRect.top);
 
         drawingRect.right =
-            Math.min(getWidth(), drawingRect.right);
+            Math.min(offsetX + imageWidth * scale,
+                drawingRect.right);
 
         drawingRect.bottom =
-            Math.min(getHeight(), drawingRect.bottom);
+            Math.min(offsetY + imageHeight * scale,
+                drawingRect.bottom);
 
         if (drawingRect.isEmpty()) {
             return;
@@ -264,10 +289,15 @@ public class TranslationOverlayView extends View {
 
             backgroundPaint.setColor(backgroundColor);
 
+            float radius = Math.max(
+                2f,
+                Math.min(8f, boxHeight * 0.15f)
+            );
+
             canvas.drawRoundRect(
                 drawingRect,
-                Math.min(8f, boxHeight * 0.15f),
-                Math.min(8f, boxHeight * 0.15f),
+                radius,
+                radius,
                 backgroundPaint
             );
         }
@@ -277,7 +307,7 @@ public class TranslationOverlayView extends View {
 
         drawArabicText(
             canvas,
-            line.text.trim(),
+            line.text,
             drawingRect,
             textColor
         );
@@ -290,7 +320,7 @@ public class TranslationOverlayView extends View {
         int color
     ) {
 
-        if (text == null || text.isEmpty()) {
+        if (text == null || text.trim().isEmpty()) {
             return;
         }
 
@@ -315,7 +345,7 @@ public class TranslationOverlayView extends View {
             maximumTextSize,
             Math.max(
                 minimumTextSize,
-                (int) (availableHeight * 0.75f)
+                (int) (availableHeight * 0.72f)
             )
         );
 
@@ -323,11 +353,11 @@ public class TranslationOverlayView extends View {
 
         while (textSize >= minimumTextSize) {
 
-            layoutPaint.setTextSize(textSize);
-            layoutPaint.setColor(color);
+            textPaint.setTextSize(textSize);
+            textPaint.setColor(color);
 
             layout = createLayout(
-                text,
+                text.trim(),
                 availableWidth
             );
 
@@ -336,28 +366,18 @@ public class TranslationOverlayView extends View {
                 break;
             }
 
-            textSize -= 2;
+            textSize--;
         }
 
         if (layout == null) {
             return;
         }
 
-        if (layout.getHeight() > availableHeight) {
-
-            layoutPaint.setTextSize(minimumTextSize);
-
-            layout = createLayout(
-                text,
-                availableWidth
-            );
-
-            if (layout == null ||
-                layout.getHeight() > availableHeight) {
-                return;
-            }
-        }
-
+        /*
+         * إذا بقي النص أطول من المساحة حتى عند أصغر خط،
+         * نعرض الجزء الذي تسمح به حدود المنطقة بدلاً من
+         * السماح له بالخروج فوق بقية الصورة.
+         */
         float x =
             area.centerX() - layout.getWidth() / 2f;
 
@@ -367,7 +387,6 @@ public class TranslationOverlayView extends View {
         canvas.save();
 
         canvas.clipRect(area);
-
         canvas.translate(x, y);
 
         layout.draw(canvas);
@@ -390,18 +409,22 @@ public class TranslationOverlayView extends View {
                     text,
                     0,
                     text.length(),
-                    layoutPaint,
+                    textPaint,
                     layoutWidth
                 )
-                .setAlignment(Layout.Alignment.ALIGN_CENTER)
-                .setTextDirection(TextDirectionHeuristics.RTL)
+                .setAlignment(
+                    Layout.Alignment.ALIGN_CENTER
+                )
+                .setTextDirection(
+                    TextDirectionHeuristics.RTL
+                )
                 .setIncludePad(false)
                 .setLineSpacing(0f, 1.0f)
                 .setBreakStrategy(
-                    android.text.Layout.BREAK_STRATEGY_SIMPLE
+                    Layout.BREAK_STRATEGY_SIMPLE
                 )
                 .setHyphenationFrequency(
-                    android.text.Layout.HYPHENATION_FREQUENCY_NONE
+                    Layout.HYPHENATION_FREQUENCY_NONE
                 )
                 .build();
 
@@ -451,7 +474,6 @@ public class TranslationOverlayView extends View {
 
         int count = 0;
 
-        // أخذ عينات من محيط منطقة النص.
         for (int i = 0; i <= 4; i++) {
 
             float fraction = i / 4f;
@@ -462,60 +484,23 @@ public class TranslationOverlayView extends View {
             int y = top +
                 Math.round((bottom - top) * fraction);
 
-            count = addSample(
-                x,
-                top - sampleY,
-                red,
-                green,
-                blue,
-                count
-            );
+            int[] samples = {
+                getPixelColor(x, top - sampleY),
+                getPixelColor(x, bottom + sampleY),
+                getPixelColor(left - sampleX, y),
+                getPixelColor(right + sampleX, y)
+            };
 
-            int[] topSample = samplePixel(
-                x,
-                top - sampleY
-            );
+            for (int[] sample : samples) {
 
-            if (topSample != null) {
-                red += topSample[0];
-                green += topSample[1];
-                blue += topSample[2];
-                count++;
-            }
+                if (sample == null) {
+                    continue;
+                }
 
-            int[] bottomSample = samplePixel(
-                x,
-                bottom + sampleY
-            );
+                red += sample[0];
+                green += sample[1];
+                blue += sample[2];
 
-            if (bottomSample != null) {
-                red += bottomSample[0];
-                green += bottomSample[1];
-                blue += bottomSample[2];
-                count++;
-            }
-
-            int[] leftSample = samplePixel(
-                left - sampleX,
-                y
-            );
-
-            if (leftSample != null) {
-                red += leftSample[0];
-                green += leftSample[1];
-                blue += leftSample[2];
-                count++;
-            }
-
-            int[] rightSample = samplePixel(
-                right + sampleX,
-                y
-            );
-
-            if (rightSample != null) {
-                red += rightSample[0];
-                green += rightSample[1];
-                blue += rightSample[2];
                 count++;
             }
         }
@@ -531,20 +516,7 @@ public class TranslationOverlayView extends View {
         );
     }
 
-    private int addSample(
-        int x,
-        int y,
-        long red,
-        long green,
-        long blue,
-        int count
-    ) {
-
-        // دالة مساعدة للحفاظ على حدود أخذ العينات.
-        return count;
-    }
-
-    private int[] samplePixel(int x, int y) {
+    private int[] getPixelColor(int x, int y) {
 
         if (sourceBitmap == null ||
             sourceBitmap.isRecycled()) {
