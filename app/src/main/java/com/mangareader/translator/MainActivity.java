@@ -111,43 +111,42 @@ public class MainActivity extends Activity {
         new org.json.JSONArray();
 
 
-    private ArrayList<TranslationOverlayView> pageOverlays =
+    private final ArrayList<TranslationOverlayView> pageOverlays =
         new ArrayList<>();
 
-    private ArrayList<TextView> pageTranslationViews =
+    private final ArrayList<TextView> pageTranslationViews =
         new ArrayList<>();
 
-    private ArrayList<ArrayList<TranslatedLine>> pageTranslatedLines =
+    private final ArrayList<ArrayList<TranslatedLine>> pageTranslatedLines =
         new ArrayList<>();
 
-    // OCR cache: يحفظ النصوص ومواقعها لكل صفحة.
-    private ArrayList<ArrayList<TranslatedLine>> pageOcrCache =
+    private final ArrayList<ArrayList<TranslatedLine>> pageOcrCache =
         new ArrayList<>();
 
-    private ArrayList<Boolean> pageOcrCompleted =
+    private final ArrayList<Boolean> pageOcrCompleted =
         new ArrayList<>();
 
-    // يمنع محاولة إزالة النص أكثر من مرة.
-    private ArrayList<Boolean> pageTextRemovalAttempted =
+    // تصبح true فقط بعد نجاح إزالة النص فعلياً.
+    private final ArrayList<Boolean> pageTextRemovalAttempted =
         new ArrayList<>();
 
-    private ArrayList<Boolean> pageTextRemoved =
+    private final ArrayList<Boolean> pageTextRemoved =
         new ArrayList<>();
 
-    private ArrayList<Bitmap> pageBitmaps =
+    private final ArrayList<Bitmap> pageBitmaps =
         new ArrayList<>();
 
-    private ArrayList<ImageView> pageImageViews =
+    private final ArrayList<ImageView> pageImageViews =
         new ArrayList<>();
 
-    private ArrayList<Boolean> pageLoadFinished =
+    private final ArrayList<Boolean> pageLoadFinished =
         new ArrayList<>();
 
 
-    private ExecutorService imageExecutor =
+    private final ExecutorService imageExecutor =
         Executors.newFixedThreadPool(3);
 
-    private Handler mainHandler =
+    private final Handler mainHandler =
         new Handler(Looper.getMainLooper());
 
 
@@ -410,7 +409,9 @@ public class MainActivity extends Activity {
 
                 super.onPageFinished(view, url);
 
-                if (pageInfo != null) {
+                if (pageInfo != null &&
+                    view == webView) {
+
                     pageInfo.setText(
                         "تم فتح الصفحة. اضغط استخراج الصور."
                     );
@@ -564,28 +565,40 @@ public class MainActivity extends Activity {
             url = "https://" + url;
         }
 
-        Uri uri = Uri.parse(url);
+        try {
 
-        if (!"https".equalsIgnoreCase(uri.getScheme()) ||
-            uri.getHost() == null ||
-            uri.getHost().trim().isEmpty()) {
+            Uri uri = Uri.parse(url);
+
+            if (!"https".equalsIgnoreCase(uri.getScheme()) ||
+                uri.getHost() == null ||
+                uri.getHost().trim().isEmpty()) {
+
+                Toast.makeText(
+                    this,
+                    "أدخل رابط HTTPS صالحاً",
+                    Toast.LENGTH_SHORT
+                ).show();
+
+                return;
+            }
+
+            currentChapterUrl = uri.toString();
+
+            extractedImages = new org.json.JSONArray();
+
+            showBrowser();
+
+            pageInfo.setText("جاري فتح الفصل...");
+            webView.loadUrl(currentChapterUrl);
+
+        } catch (Exception error) {
 
             Toast.makeText(
                 this,
-                "أدخل رابط HTTPS صالحاً",
+                "الرابط غير صالح",
                 Toast.LENGTH_SHORT
             ).show();
-
-            return;
         }
-
-        currentChapterUrl = uri.toString();
-        extractedImages = new org.json.JSONArray();
-
-        showBrowser();
-
-        pageInfo.setText("جاري فتح الفصل...");
-        webView.loadUrl(currentChapterUrl);
     }
 
 
@@ -601,6 +614,9 @@ public class MainActivity extends Activity {
         }
 
         pageInfo.setText("جاري البحث عن صور الفصل...");
+
+        final WebView sourceWebView = webView;
+        final String sourceUrl = currentChapterUrl;
 
         String script =
             "(function() {" +
@@ -628,7 +644,14 @@ public class MainActivity extends Activity {
             "return JSON.stringify(urls);" +
             "})()";
 
-        webView.evaluateJavascript(script, value -> {
+        sourceWebView.evaluateJavascript(script, value -> {
+
+            if (isFinishing() ||
+                isDestroyed() ||
+                webView != sourceWebView ||
+                !sourceUrl.equals(currentChapterUrl)) {
+                return;
+            }
 
             try {
 
@@ -707,11 +730,32 @@ public class MainActivity extends Activity {
 
 
     // --------------------------------------------------
-    // READER
+    // READER CLEANUP
     // --------------------------------------------------
 
 
     private void clearPageData() {
+
+        /*
+         * نفصل الصور وطبقات العرض عن الواجهات أولاً.
+         * لا نستدعي recycle هنا؛ فقد تكون مهمة OCR أو OpenCV
+         * ما زالت تستخدم Bitmap من الخلفية.
+         */
+
+        for (ImageView imageView : pageImageViews) {
+
+            if (imageView != null) {
+                imageView.setImageDrawable(null);
+            }
+        }
+
+        for (TranslationOverlayView overlay : pageOverlays) {
+
+            if (overlay != null) {
+                overlay.clear();
+                overlay.releaseSourceBitmap();
+            }
+        }
 
         pageOverlays.clear();
         pageTranslationViews.clear();
@@ -743,6 +787,7 @@ public class MainActivity extends Activity {
 
         finishTranslation();
 
+        // إبطال كل عمليات التحميل السابقة قبل تنظيف الواجهات.
         readerGeneration++;
 
         readerContainer.removeAllViews();
@@ -1062,10 +1107,12 @@ public class MainActivity extends Activity {
 
                 mainHandler.post(() -> {
 
-                    if (isFinishing() || isDestroyed() ||
+                    if (isFinishing() ||
+                        isDestroyed() ||
                         generation != readerGeneration ||
                         pageIndex < 0 ||
-                        pageIndex >= pageBitmaps.size()) {
+                        pageIndex >= pageBitmaps.size() ||
+                        pageIndex >= pageLoadFinished.size()) {
 
                         if (bitmap != null && !bitmap.isRecycled()) {
                             bitmap.recycle();
@@ -1108,7 +1155,8 @@ public class MainActivity extends Activity {
 
         } catch (RejectedExecutionException error) {
 
-            if (pageIndex < pageLoadFinished.size()) {
+            if (pageIndex >= 0 &&
+                pageIndex < pageLoadFinished.size()) {
 
                 pageLoadFinished.set(pageIndex, true);
 
@@ -1212,7 +1260,8 @@ public class MainActivity extends Activity {
         }
 
         if (pageOverlays.size() != extractedImages.length() ||
-            pageOcrCache.size() != pageBitmaps.size()) {
+            pageOcrCache.size() != pageBitmaps.size() ||
+            pageTranslatedLines.size() != pageBitmaps.size()) {
 
             readerStatus.setText(
                 "تعذر تجهيز طبقات الترجمة. أعد فتح القارئ."
@@ -1263,7 +1312,8 @@ public class MainActivity extends Activity {
 
             Bitmap currentBitmap = pageBitmaps.get(i);
 
-            if (currentBitmap != null) {
+            if (currentBitmap != null &&
+                !currentBitmap.isRecycled()) {
 
                 pageOverlays.get(i).setSourceBitmap(currentBitmap);
 
@@ -1282,52 +1332,63 @@ public class MainActivity extends Activity {
             );
         }
 
-        textRecognizer =
-            TextRecognition.getClient(
-                TextRecognizerOptions.DEFAULT_OPTIONS
-            );
+        try {
 
-        TranslatorOptions options =
-            new TranslatorOptions.Builder()
-                .setSourceLanguage(TranslateLanguage.ENGLISH)
-                .setTargetLanguage(TranslateLanguage.ARABIC)
-                .build();
-
-        translator = Translation.getClient(options);
-
-        DownloadConditions conditions =
-            new DownloadConditions.Builder().build();
-
-        readerStatus.setText(
-            "جاري التحقق من نموذج الترجمة..."
-        );
-
-        translator.downloadModelIfNeeded(conditions)
-
-            .addOnSuccessListener(v -> {
-
-                if (!isCurrentTranslation(session)) {
-                    return;
-                }
-
-                readerStatus.setText(
-                    "بدأت ترجمة صفحات الفصل..."
+            textRecognizer =
+                TextRecognition.getClient(
+                    TextRecognizerOptions.DEFAULT_OPTIONS
                 );
 
-                translatePageAt(0, session);
-            })
+            TranslatorOptions options =
+                new TranslatorOptions.Builder()
+                    .setSourceLanguage(TranslateLanguage.ENGLISH)
+                    .setTargetLanguage(TranslateLanguage.ARABIC)
+                    .build();
 
-            .addOnFailureListener(e -> {
+            translator = Translation.getClient(options);
 
-                if (isCurrentTranslation(session)) {
+            DownloadConditions conditions =
+                new DownloadConditions.Builder().build();
+
+            readerStatus.setText(
+                "جاري التحقق من نموذج الترجمة..."
+            );
+
+            translator.downloadModelIfNeeded(conditions)
+
+                .addOnSuccessListener(v -> {
+
+                    if (!isCurrentTranslation(session)) {
+                        return;
+                    }
 
                     readerStatus.setText(
-                        "تعذر تنزيل نموذج الترجمة. تحقق من الإنترنت."
+                        "بدأت ترجمة صفحات الفصل..."
                     );
 
-                    finishTranslation();
-                }
-            });
+                    translatePageAt(0, session);
+                })
+
+                .addOnFailureListener(e -> {
+
+                    if (isCurrentTranslation(session)) {
+
+                        readerStatus.setText(
+                            "تعذر تنزيل نموذج الترجمة. تحقق من الإنترنت."
+                        );
+
+                        finishTranslation();
+                    }
+                });
+
+        } catch (RuntimeException error) {
+
+            readerStatus.setText(
+                "تعذر تهيئة محرك الترجمة."
+            );
+
+            finishTranslation();
+        }
     }
 
 
@@ -1363,7 +1424,6 @@ public class MainActivity extends Activity {
                     line.bounds
                 );
 
-            // لا نعيد استخدام ترجمة جلسة قديمة.
             cloned.translatedText = null;
 
             copy.add(cloned);
@@ -1382,7 +1442,9 @@ public class MainActivity extends Activity {
             index < pageOcrCache.size() &&
             index < pageOcrCompleted.size() &&
             index < pageTextRemovalAttempted.size() &&
-            index < pageTextRemoved.size();
+            index < pageTextRemoved.size() &&
+            index < pageTranslatedLines.size() &&
+            index < pageImageViews.size();
     }
 
 
@@ -1424,7 +1486,7 @@ public class MainActivity extends Activity {
 
         Bitmap bitmap = pageBitmaps.get(index);
 
-        if (bitmap == null) {
+        if (bitmap == null || bitmap.isRecycled()) {
 
             if (index < pageTranslationViews.size()) {
 
@@ -1437,7 +1499,6 @@ public class MainActivity extends Activity {
             return;
         }
 
-        // إذا سبق تحليل الصفحة، نستخدم الذاكرة المحفوظة.
         if (validPageIndex(index) &&
             pageOcrCompleted.get(index)) {
 
@@ -1502,127 +1563,145 @@ public class MainActivity extends Activity {
     ) {
 
         if (!isCurrentTranslation(session) ||
-            textRecognizer == null) {
+            textRecognizer == null ||
+            bitmap == null ||
+            bitmap.isRecycled()) {
             return;
         }
 
-        InputImage image =
-            InputImage.fromBitmap(bitmap, 0);
+        try {
 
-        textRecognizer.process(image)
+            InputImage image =
+                InputImage.fromBitmap(bitmap, 0);
 
-            .addOnSuccessListener(visionText -> {
+            textRecognizer.process(image)
 
-                if (!isCurrentTranslation(session)) {
-                    return;
-                }
+                .addOnSuccessListener(visionText -> {
 
-                ArrayList<TranslatedLine> regions =
-                    new ArrayList<>();
-
-                for (Text.TextBlock block :
-                    visionText.getTextBlocks()) {
-
-                    Rect bounds = block.getBoundingBox();
-
-                    String original =
-                        normalizeOcrText(block.getText());
-
-                    if (bounds == null ||
-                        original.isEmpty() ||
-                        !containsEnglishLetters(original)) {
-                        continue;
+                    if (!isCurrentTranslation(session) ||
+                        !validPageIndex(pageIndex) ||
+                        bitmap.isRecycled() ||
+                        pageBitmaps.get(pageIndex) != bitmap) {
+                        return;
                     }
 
-                    Rect safeBounds = new Rect(bounds);
+                    ArrayList<TranslatedLine> regions =
+                        new ArrayList<>();
 
-                    if (!safeBounds.intersect(
-                        0,
-                        0,
+                    for (Text.TextBlock block :
+                        visionText.getTextBlocks()) {
+
+                        Rect bounds = block.getBoundingBox();
+
+                        String original =
+                            normalizeOcrText(block.getText());
+
+                        if (bounds == null ||
+                            original.isEmpty() ||
+                            !containsEnglishLetters(original)) {
+                            continue;
+                        }
+
+                        Rect safeBounds = new Rect(bounds);
+
+                        if (!safeBounds.intersect(
+                            0,
+                            0,
+                            bitmap.getWidth(),
+                            bitmap.getHeight()
+                        )) {
+                            continue;
+                        }
+
+                        regions.add(
+                            new TranslatedLine(
+                                original,
+                                safeBounds
+                            )
+                        );
+                    }
+
+                    if (!validPageIndex(pageIndex)) {
+                        return;
+                    }
+
+                    pageOcrCache.set(
+                        pageIndex,
+                        copyTranslationLines(regions)
+                    );
+
+                    pageOcrCompleted.set(pageIndex, true);
+
+                    TranslationOverlayView overlay =
+                        pageOverlays.get(pageIndex);
+
+                    overlay.setImageSize(
                         bitmap.getWidth(),
                         bitmap.getHeight()
-                    )) {
-                        continue;
+                    );
+
+                    overlay.setSourceBitmap(bitmap);
+
+                    overlay.setBackgroundErased(
+                        pageTextRemoved.get(pageIndex)
+                    );
+
+                    if (regions.isEmpty()) {
+
+                        pageTranslationViews.get(pageIndex).setText(
+                            "لم يتم العثور على نص إنجليزي واضح في هذه الصفحة."
+                        );
+
+                        overlay.clear();
+
+                        translatePageAt(pageIndex + 1, session);
+                        return;
                     }
 
-                    regions.add(
-                        new TranslatedLine(
-                            original,
-                            safeBounds
-                        )
+                    pageTranslatedLines.set(
+                        pageIndex,
+                        copyTranslationLines(regions)
                     );
-                }
-
-                if (!validPageIndex(pageIndex)) {
-                    return;
-                }
-
-                // نخزن نتائج OCR حتى لو كانت الصفحة بلا نص.
-                pageOcrCache.set(
-                    pageIndex,
-                    copyTranslationLines(regions)
-                );
-
-                pageOcrCompleted.set(pageIndex, true);
-
-                TranslationOverlayView overlay =
-                    pageOverlays.get(pageIndex);
-
-                overlay.setImageSize(
-                    bitmap.getWidth(),
-                    bitmap.getHeight()
-                );
-
-                overlay.setSourceBitmap(bitmap);
-                overlay.setBackgroundErased(
-                    pageTextRemoved.get(pageIndex)
-                );
-
-                if (regions.isEmpty()) {
 
                     pageTranslationViews.get(pageIndex).setText(
-                        "لم يتم العثور على نص إنجليزي واضح في هذه الصفحة."
+                        "تم العثور على " +
+                        regions.size() +
+                        " كتلة نصية. جاري تجهيز الصورة..."
                     );
 
-                    overlay.clear();
+                    removeTextThenTranslate(
+                        bitmap,
+                        regions,
+                        pageIndex,
+                        session
+                    );
+                })
 
-                    translatePageAt(pageIndex + 1, session);
-                    return;
-                }
+                .addOnFailureListener(e -> {
 
-                pageTranslatedLines.set(
-                    pageIndex,
-                    copyTranslationLines(regions)
-                );
+                    if (isCurrentTranslation(session) &&
+                        validPageIndex(pageIndex)) {
+
+                        pageTranslationViews.get(pageIndex).setText(
+                            "تعذر التعرف على النص في هذه الصفحة."
+                        );
+
+                        translatePageAt(pageIndex + 1, session);
+                    }
+                });
+
+        } catch (RuntimeException error) {
+
+            if (isCurrentTranslation(session) &&
+                validPageIndex(pageIndex)) {
 
                 pageTranslationViews.get(pageIndex).setText(
-                    "تم العثور على " +
-                    regions.size() +
-                    " كتلة نصية. جاري تجهيز الصورة..."
+                    "تعذر بدء تحليل النص في هذه الصفحة."
                 );
 
-                removeTextThenTranslate(
-                    bitmap,
-                    regions,
-                    pageIndex,
-                    session
-                );
-            })
-
-            .addOnFailureListener(e -> {
-
-                if (isCurrentTranslation(session) &&
-                    pageIndex < pageTranslationViews.size()) {
-
-                    // لا نضع pageOcrCompleted=true عند فشل OCR.
-                    // يمكن إعادة المحاولة في جلسة لاحقة.
-                    pageTranslationViews.get(pageIndex).setText(
-                        "تعذر التعرف على النص في هذه الصفحة."
-                    );
-
-                    translatePageAt(pageIndex + 1, session);
-                }
-            });
+                translatePageAt(pageIndex + 1, session);
+            }
+        }
     }
 
 
@@ -1639,17 +1718,22 @@ public class MainActivity extends Activity {
     ) {
 
         if (!isCurrentTranslation(session) ||
-            !validPageIndex(pageIndex)) {
+            !validPageIndex(pageIndex) ||
+            bitmap == null ||
+            bitmap.isRecycled()) {
             return;
         }
 
         TranslationOverlayView overlay =
             pageOverlays.get(pageIndex);
 
-        // لا نكرر عملية الإزالة لنفس الصفحة.
+        /*
+         * هذه العلامة تعني أن الإزالة نجحت فعلياً،
+         * وليس مجرد أن المهمة بدأت.
+         */
         if (pageTextRemovalAttempted.get(pageIndex)) {
 
-            overlay.setSourceBitmap(bitmap);
+            overlay.setSourceBitmap(pageBitmaps.get(pageIndex));
 
             overlay.setBackgroundErased(
                 pageTextRemoved.get(pageIndex)
@@ -1664,8 +1748,6 @@ public class MainActivity extends Activity {
 
             return;
         }
-
-        pageTextRemovalAttempted.set(pageIndex, true);
 
         ArrayList<Rect> bounds =
             new ArrayList<>();
@@ -1700,11 +1782,22 @@ public class MainActivity extends Activity {
 
             imageExecutor.execute(() -> {
 
-                Bitmap cleaned =
-                    ImageTextRemover.removeText(
-                        bitmap,
-                        bounds
-                    );
+                Bitmap cleaned = null;
+
+                try {
+
+                    cleaned =
+                        ImageTextRemover.removeText(
+                            bitmap,
+                            bounds
+                        );
+
+                } catch (RuntimeException | LinkageError error) {
+
+                    cleaned = null;
+                }
+
+                final Bitmap result = cleaned;
 
                 mainHandler.post(() -> {
 
@@ -1712,48 +1805,61 @@ public class MainActivity extends Activity {
                         !validPageIndex(pageIndex) ||
                         pageBitmaps.get(pageIndex) != bitmap) {
 
-                        if (cleaned != null &&
-                            !cleaned.isRecycled()) {
-                            cleaned.recycle();
+                        if (result != null &&
+                            result != bitmap &&
+                            !result.isRecycled()) {
+                            result.recycle();
                         }
 
                         return;
                     }
 
-                    if (cleaned != null &&
-                        !cleaned.isRecycled()) {
+                    if (result != null &&
+                        result != bitmap &&
+                        !result.isRecycled()) {
 
-                        // نستبدل الصورة بعد نجاح المعالجة فقط.
-                        pageBitmaps.set(pageIndex, cleaned);
+                        /*
+                         * تبديل الصورة في القائمة والواجهة والطبقة
+                         * قبل تحرير الصورة القديمة.
+                         */
+                        pageBitmaps.set(pageIndex, result);
 
                         ImageView imageView =
                             pageImageViews.get(pageIndex);
 
-                        imageView.setImageBitmap(cleaned);
+                        imageView.setImageBitmap(result);
 
-                        overlay.setSourceBitmap(cleaned);
+                        overlay.setSourceBitmap(result);
                         overlay.setBackgroundErased(true);
 
                         overlay.setImageSize(
-                            cleaned.getWidth(),
-                            cleaned.getHeight()
+                            result.getWidth(),
+                            result.getHeight()
                         );
 
                         pageTextRemoved.set(pageIndex, true);
 
+                        // لا تصبح true إلا بعد نجاح الإزالة.
+                        pageTextRemovalAttempted.set(pageIndex, true);
+
                         imageView.requestLayout();
                         overlay.invalidate();
 
-                        // لم تعد الواجهة أو طبقة العرض تستخدم الأصل.
-                        if (bitmap != cleaned &&
-                            !bitmap.isRecycled()) {
+                        /*
+                         * المهمة الخلفية انتهت، والواجهة والطبقة
+                         * أصبحتا تستخدمان الصورة الجديدة.
+                         */
+                        if (!bitmap.isRecycled()) {
                             bitmap.recycle();
                         }
 
                     } else {
 
-                        // فشل OpenCV: نحتفظ بالأصل.
+                        // فشل الإزالة: نحتفظ بالصورة الأصلية.
                         pageTextRemoved.set(pageIndex, false);
+
+                        // تبقى false حتى يمكن إعادة المحاولة لاحقاً.
+                        pageTextRemovalAttempted.set(pageIndex, false);
 
                         overlay.setSourceBitmap(bitmap);
                         overlay.setBackgroundErased(false);
@@ -1780,8 +1886,9 @@ public class MainActivity extends Activity {
 
         } catch (RejectedExecutionException error) {
 
-            // إذا تعذر تشغيل مهمة OpenCV، نكمل بالنسخة الأصلية.
+            // تعذر تشغيل المهمة: نكمل بالصورة الأصلية.
             pageTextRemoved.set(pageIndex, false);
+            pageTextRemovalAttempted.set(pageIndex, false);
 
             overlay.setSourceBitmap(bitmap);
             overlay.setBackgroundErased(false);
@@ -1868,7 +1975,8 @@ public class MainActivity extends Activity {
         int session
     ) {
 
-        if (!isCurrentTranslation(session)) {
+        if (!isCurrentTranslation(session) ||
+            !validPageIndex(pageIndex)) {
             return;
         }
 
@@ -1892,6 +2000,22 @@ public class MainActivity extends Activity {
 
         TranslatedLine line = lines.get(lineIndex);
 
+        if (line == null ||
+            line.originalText == null ||
+            line.originalText.trim().isEmpty()) {
+
+            failedTranslations++;
+
+            translateRecognizedLines(
+                lines,
+                lineIndex + 1,
+                pageIndex,
+                session
+            );
+
+            return;
+        }
+
         if (translator == null) {
             return;
         }
@@ -1902,7 +2026,8 @@ public class MainActivity extends Activity {
 
                 .addOnSuccessListener(translatedText -> {
 
-                    if (!isCurrentTranslation(session)) {
+                    if (!isCurrentTranslation(session) ||
+                        !validPageIndex(pageIndex)) {
                         return;
                     }
 
@@ -1947,11 +2072,11 @@ public class MainActivity extends Activity {
 
                 .addOnFailureListener(e -> {
 
-                    if (!isCurrentTranslation(session)) {
+                    if (!isCurrentTranslation(session) ||
+                        !validPageIndex(pageIndex)) {
                         return;
                     }
 
-                    // لا نعرض النص الإنجليزي عند فشل الترجمة.
                     line.translatedText = null;
                     failedTranslations++;
 
@@ -1976,6 +2101,10 @@ public class MainActivity extends Activity {
                 });
 
         } catch (RuntimeException error) {
+
+            if (!isCurrentTranslation(session)) {
+                return;
+            }
 
             line.translatedText = null;
             failedTranslations++;
@@ -2132,6 +2261,8 @@ public class MainActivity extends Activity {
     private void finishTranslation() {
 
         translationRunning = false;
+
+        // إبطال callbacks التابعة للجلسة السابقة.
         translationSession++;
 
         if (translateButton != null) {
@@ -2147,13 +2278,21 @@ public class MainActivity extends Activity {
 
         if (textRecognizer != null) {
 
-            textRecognizer.close();
+            try {
+                textRecognizer.close();
+            } catch (RuntimeException ignored) {
+            }
+
             textRecognizer = null;
         }
 
         if (translator != null) {
 
-            translator.close();
+            try {
+                translator.close();
+            } catch (RuntimeException ignored) {
+            }
+
             translator = null;
         }
     }
@@ -2176,7 +2315,7 @@ public class MainActivity extends Activity {
 
         for (Boolean finished : pageLoadFinished) {
 
-            if (!finished) {
+            if (!Boolean.TRUE.equals(finished)) {
                 return false;
             }
         }
@@ -2217,15 +2356,29 @@ public class MainActivity extends Activity {
 
         if (textRecognizer != null) {
 
-            textRecognizer.close();
+            try {
+                textRecognizer.close();
+            } catch (RuntimeException ignored) {
+            }
+
             textRecognizer = null;
         }
 
         if (translator != null) {
 
-            translator.close();
+            try {
+                translator.close();
+            } catch (RuntimeException ignored) {
+            }
+
             translator = null;
         }
+
+        if (readerContainer != null) {
+            readerContainer.removeAllViews();
+        }
+
+        clearPageData();
 
         if (webView != null) {
 
