@@ -1,353 +1,588 @@
 
 package com.mangareader.translator;
 
+import android.content.Context;
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
 import android.graphics.Rect;
+import android.graphics.RectF;
+import android.graphics.Typeface;
+import android.text.Layout;
+import android.text.StaticLayout;
+import android.text.TextDirectionHeuristics;
+import android.text.TextPaint;
+import android.view.View;
 
-import org.opencv.android.OpenCVLoader;
-import org.opencv.android.Utils;
-import org.opencv.core.Core;
-import org.opencv.core.CvType;
-import org.opencv.core.Mat;
-import org.opencv.core.Point;
-import org.opencv.core.Scalar;
-import org.opencv.imgproc.Imgproc;
-import org.opencv.photo.Photo;
+import java.util.ArrayList;
 
-import java.util.List;
+public class TranslationOverlayView extends View {
 
-public final class ImageTextRemover {
+    public static class OverlayLine {
 
-    private static volatile boolean initialized = false;
+        public String text;
+        public Rect bounds;
 
-    // الحد الأقصى لعدد البكسلات أثناء معالجة الصورة.
-    private static final long MAX_PROCESS_PIXELS = 3000000L;
-
-    // نصف قطر معالجة المناطق المحيطة بالنص.
-    private static final double INPAINT_RADIUS = 3.0;
-
-    private ImageTextRemover() {
+        public OverlayLine(String text, Rect bounds) {
+            this.text = text == null ? "" : text;
+            this.bounds = bounds == null
+                ? new Rect()
+                : new Rect(bounds);
+        }
     }
 
-    public static synchronized boolean initialize() {
+    private final ArrayList<OverlayLine> lines =
+        new ArrayList<>();
 
-        if (initialized) {
-            return true;
-        }
+    private Bitmap sourceBitmap;
 
-        try {
-            initialized = OpenCVLoader.initLocal();
+    private int imageWidth;
+    private int imageHeight;
 
-        } catch (LinkageError | RuntimeException error) {
-            initialized = false;
-        }
+    private boolean backgroundErased = false;
 
-        return initialized;
-    }
+    private final Paint backgroundPaint =
+        new Paint(Paint.ANTI_ALIAS_FLAG);
 
-    public static boolean isReady() {
-        return initialized;
-    }
+    private final Paint textPaint =
+        new Paint(Paint.ANTI_ALIAS_FLAG);
 
-    public static Bitmap removeText(
-        Bitmap source,
-        List<Rect> textRegions
-    ) {
+    private final TextPaint layoutPaint =
+        new TextPaint(Paint.ANTI_ALIAS_FLAG);
 
-        if (source == null ||
-            source.isRecycled() ||
-            textRegions == null ||
-            textRegions.isEmpty() ||
-            !initialize()) {
-            return null;
-        }
+    private final RectF drawingRect = new RectF();
 
-        final int originalWidth = source.getWidth();
-        final int originalHeight = source.getHeight();
+    private final int minimumTextSize;
+    private final int maximumTextSize;
 
-        if (originalWidth <= 0 || originalHeight <= 0) {
-            return null;
-        }
+    public TranslationOverlayView(Context context) {
+        super(context);
 
-        long originalPixels =
-            (long) originalWidth * originalHeight;
+        setWillNotDraw(false);
 
-        float scale = 1.0f;
+        float density =
+            getResources().getDisplayMetrics().density;
 
-        if (originalPixels > MAX_PROCESS_PIXELS) {
+        minimumTextSize =
+            Math.max(8, (int) (10 * density));
 
-            scale = (float) Math.sqrt(
-                (double) MAX_PROCESS_PIXELS /
-                (double) originalPixels
-            );
-        }
+        maximumTextSize =
+            Math.max(16, (int) (30 * density));
 
-        final int processWidth = Math.max(
-            1,
-            Math.round(originalWidth * scale)
+        layoutPaint.setTypeface(
+            Typeface.create(
+                "sans-serif",
+                Typeface.BOLD
+            )
         );
 
-        final int processHeight = Math.max(
-            1,
-            Math.round(originalHeight * scale)
-        );
+        layoutPaint.setTextAlign(Paint.Align.CENTER);
 
-        final float scaleX =
-            (float) processWidth / originalWidth;
+        backgroundPaint.setStyle(Paint.Style.FILL);
 
-        final float scaleY =
-            (float) processHeight / originalHeight;
+        textPaint.setStyle(Paint.Style.FILL);
+    }
 
-        Bitmap workingBitmap = null;
-        Bitmap processedBitmap = null;
-        Bitmap finalBitmap = null;
+    public void setImageSize(int width, int height) {
 
-        Mat rgba = new Mat();
-        Mat rgb = new Mat();
-        Mat alpha = new Mat();
-        Mat mask = new Mat();
-        Mat restored = new Mat();
-        Mat restoredRgba = new Mat();
+        if (width <= 0 || height <= 0) {
+            return;
+        }
 
-        try {
+        imageWidth = width;
+        imageHeight = height;
 
-            // تصغير الصورة عند الحاجة لتقليل استهلاك الذاكرة.
-            if (processWidth != originalWidth ||
-                processHeight != originalHeight) {
+        invalidate();
+    }
 
-                workingBitmap = Bitmap.createScaledBitmap(
-                    source,
-                    processWidth,
-                    processHeight,
-                    true
-                );
+    public void setSourceBitmap(Bitmap bitmap) {
 
-            } else {
+        if (bitmap == null || bitmap.isRecycled()) {
+            sourceBitmap = null;
+            invalidate();
+            return;
+        }
 
-                workingBitmap = source;
-            }
+        sourceBitmap = bitmap;
 
-            if (workingBitmap == null ||
-                workingBitmap.isRecycled()) {
-                return null;
-            }
+        imageWidth = bitmap.getWidth();
+        imageHeight = bitmap.getHeight();
 
-            Utils.bitmapToMat(workingBitmap, rgba);
+        invalidate();
+    }
 
-            if (rgba.empty()) {
-                return null;
-            }
+    public void setBackgroundErased(boolean erased) {
 
-            // تحويل الصورة إلى RGB مع الاحتفاظ بقناة الشفافية.
-            if (rgba.channels() == 4) {
+        backgroundErased = erased;
 
-                Imgproc.cvtColor(
-                    rgba,
-                    rgb,
-                    Imgproc.COLOR_RGBA2RGB
-                );
+        invalidate();
+    }
 
-                Core.extractChannel(
-                    rgba,
-                    alpha,
-                    3
-                );
+    public void setLines(ArrayList<OverlayLine> newLines) {
 
-            } else if (rgba.channels() == 3) {
+        lines.clear();
 
-                rgba.copyTo(rgb);
+        if (newLines != null) {
 
-            } else {
+            for (OverlayLine line : newLines) {
 
-                return null;
-            }
-
-            mask.create(
-                processHeight,
-                processWidth,
-                CvType.CV_8UC1
-            );
-
-            mask.setTo(Scalar.all(0));
-
-            boolean hasValidRegion = false;
-
-            // رسم مناطق النص على قناع المعالجة.
-            for (Rect region : textRegions) {
-
-                if (region == null ||
-                    region.isEmpty()) {
+                if (line == null ||
+                    line.text == null ||
+                    line.text.trim().isEmpty() ||
+                    line.bounds == null ||
+                    line.bounds.isEmpty()) {
                     continue;
                 }
 
-                int paddingX = Math.max(
-                    3,
-                    (int) (region.width() * 0.06f)
+                lines.add(
+                    new OverlayLine(
+                        line.text,
+                        line.bounds
+                    )
                 );
+            }
+        }
 
-                int paddingY = Math.max(
-                    3,
-                    (int) (region.height() * 0.12f)
-                );
+        invalidate();
+    }
 
-                int left = clamp(
-                    (int) Math.floor(
-                        (region.left - (double) paddingX) * scaleX
-                    ),
-                    0,
-                    processWidth - 1
-                );
+    public void clear() {
 
-                int top = clamp(
-                    (int) Math.floor(
-                        (region.top - (double) paddingY) * scaleY
-                    ),
-                    0,
-                    processHeight - 1
-                );
+        lines.clear();
 
-                int right = clamp(
-                    (int) Math.ceil(
-                        (region.right + (double) paddingX) * scaleX
-                    ),
-                    0,
-                    processWidth - 1
-                );
+        invalidate();
+    }
 
-                int bottom = clamp(
-                    (int) Math.ceil(
-                        (region.bottom + (double) paddingY) * scaleY
-                    ),
-                    0,
-                    processHeight - 1
-                );
+    public void releaseSourceBitmap() {
 
-                if (right <= left || bottom <= top) {
-                    continue;
-                }
+        // الصورة مملوكة لـ MainActivity.
+        // نفصل المرجع فقط ولا نحذف الصورة الأصلية.
 
-                Imgproc.rectangle(
-                    mask,
-                    new Point(left, top),
-                    new Point(right, bottom),
-                    new Scalar(255),
-                    -1
-                );
+        sourceBitmap = null;
 
-                hasValidRegion = true;
+        imageWidth = 0;
+        imageHeight = 0;
+
+        invalidate();
+    }
+
+    @Override
+    protected void onDraw(Canvas canvas) {
+
+        super.onDraw(canvas);
+
+        if (lines.isEmpty() ||
+            imageWidth <= 0 ||
+            imageHeight <= 0 ||
+            getWidth() <= 0 ||
+            getHeight() <= 0) {
+            return;
+        }
+
+        float scaleX =
+            (float) getWidth() / imageWidth;
+
+        float scaleY =
+            (float) getHeight() / imageHeight;
+
+        canvas.save();
+
+        for (OverlayLine line : lines) {
+
+            if (line == null ||
+                line.bounds == null ||
+                line.text == null) {
+                continue;
             }
 
-            if (!hasValidRegion ||
-                Core.countNonZero(mask) == 0) {
-                return null;
-            }
+            drawTranslatedLine(
+                canvas,
+                line,
+                scaleX,
+                scaleY
+            );
+        }
 
-            // إزالة النصوص باستخدام خوارزمية Telea.
-            Photo.inpaint(
-                rgb,
-                mask,
-                restored,
-                INPAINT_RADIUS,
-                Photo.INPAINT_TELEA
+        canvas.restore();
+    }
+
+    private void drawTranslatedLine(
+        Canvas canvas,
+        OverlayLine line,
+        float scaleX,
+        float scaleY
+    ) {
+
+        Rect bounds = line.bounds;
+
+        float left = bounds.left * scaleX;
+        float top = bounds.top * scaleY;
+        float right = bounds.right * scaleX;
+        float bottom = bounds.bottom * scaleY;
+
+        if (right <= left || bottom <= top) {
+            return;
+        }
+
+        float boxWidth = right - left;
+        float boxHeight = bottom - top;
+
+        float horizontalPadding =
+            Math.max(2f, boxWidth * 0.07f);
+
+        float verticalPadding =
+            Math.max(2f, boxHeight * 0.08f);
+
+        drawingRect.set(
+            left - horizontalPadding,
+            top - verticalPadding,
+            right + horizontalPadding,
+            bottom + verticalPadding
+        );
+
+        drawingRect.left =
+            Math.max(0, drawingRect.left);
+
+        drawingRect.top =
+            Math.max(0, drawingRect.top);
+
+        drawingRect.right =
+            Math.min(getWidth(), drawingRect.right);
+
+        drawingRect.bottom =
+            Math.min(getHeight(), drawingRect.bottom);
+
+        if (drawingRect.isEmpty()) {
+            return;
+        }
+
+        int backgroundColor =
+            getBackgroundColor(bounds);
+
+        if (!backgroundErased) {
+
+            backgroundPaint.setColor(backgroundColor);
+
+            canvas.drawRoundRect(
+                drawingRect,
+                Math.min(8f, boxHeight * 0.15f),
+                Math.min(8f, boxHeight * 0.15f),
+                backgroundPaint
+            );
+        }
+
+        int textColor =
+            getReadableTextColor(backgroundColor);
+
+        drawArabicText(
+            canvas,
+            line.text.trim(),
+            drawingRect,
+            textColor
+        );
+    }
+
+    private void drawArabicText(
+        Canvas canvas,
+        String text,
+        RectF area,
+        int color
+    ) {
+
+        if (text == null || text.isEmpty()) {
+            return;
+        }
+
+        float horizontalPadding =
+            Math.max(2f, area.width() * 0.06f);
+
+        float verticalPadding =
+            Math.max(1f, area.height() * 0.04f);
+
+        float availableWidth =
+            area.width() - horizontalPadding * 2;
+
+        float availableHeight =
+            area.height() - verticalPadding * 2;
+
+        if (availableWidth <= 2 ||
+            availableHeight <= 2) {
+            return;
+        }
+
+        int textSize = Math.min(
+            maximumTextSize,
+            Math.max(
+                minimumTextSize,
+                (int) (availableHeight * 0.75f)
+            )
+        );
+
+        StaticLayout layout = null;
+
+        while (textSize >= minimumTextSize) {
+
+            layoutPaint.setTextSize(textSize);
+            layoutPaint.setColor(color);
+
+            layout = createLayout(
+                text,
+                availableWidth
             );
 
-            if (restored.empty()) {
-                return null;
+            if (layout != null &&
+                layout.getHeight() <= availableHeight) {
+                break;
             }
 
-            // إعادة الصورة إلى صيغة RGBA.
-            Imgproc.cvtColor(
-                restored,
-                restoredRgba,
-                Imgproc.COLOR_RGB2RGBA
+            textSize -= 2;
+        }
+
+        if (layout == null) {
+            return;
+        }
+
+        if (layout.getHeight() > availableHeight) {
+
+            layoutPaint.setTextSize(minimumTextSize);
+
+            layout = createLayout(
+                text,
+                availableWidth
             );
 
-            // إعادة قناة الشفافية الأصلية إن كانت موجودة.
-            if (!alpha.empty()) {
-                Core.insertChannel(
-                    alpha,
-                    restoredRgba,
-                    3
-                );
+            if (layout == null ||
+                layout.getHeight() > availableHeight) {
+                return;
             }
+        }
 
-            processedBitmap = Bitmap.createBitmap(
-                processWidth,
-                processHeight,
-                Bitmap.Config.ARGB_8888
-            );
+        float x =
+            area.centerX() - layout.getWidth() / 2f;
 
-            Utils.matToBitmap(
-                restoredRgba,
-                processedBitmap
-            );
+        float y =
+            area.centerY() - layout.getHeight() / 2f;
 
-            if (processedBitmap.isRecycled()) {
-                return null;
-            }
+        canvas.save();
 
-            // إعادة الصورة إلى أبعادها الأصلية.
-            if (processWidth == originalWidth &&
-                processHeight == originalHeight) {
+        canvas.clipRect(area);
 
-                finalBitmap = processedBitmap;
-                processedBitmap = null;
+        canvas.translate(x, y);
 
-            } else {
+        layout.draw(canvas);
 
-                finalBitmap = Bitmap.createScaledBitmap(
-                    processedBitmap,
-                    originalWidth,
-                    originalHeight,
-                    true
-                );
-            }
+        canvas.restore();
+    }
 
-            return finalBitmap;
+    private StaticLayout createLayout(
+        String text,
+        float width
+    ) {
 
-        } catch (Exception | LinkageError error) {
+        try {
 
-            if (finalBitmap != null &&
-                !finalBitmap.isRecycled()) {
-                finalBitmap.recycle();
-            }
+            int layoutWidth =
+                Math.max(1, (int) width);
+
+            return StaticLayout.Builder
+                .obtain(
+                    text,
+                    0,
+                    text.length(),
+                    layoutPaint,
+                    layoutWidth
+                )
+                .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                .setTextDirection(TextDirectionHeuristics.RTL)
+                .setIncludePad(false)
+                .setLineSpacing(0f, 1.0f)
+                .setBreakStrategy(
+                    android.text.Layout.BREAK_STRATEGY_SIMPLE
+                )
+                .setHyphenationFrequency(
+                    android.text.Layout.HYPHENATION_FREQUENCY_NONE
+                )
+                .build();
+
+        } catch (Exception error) {
 
             return null;
-
-        } finally {
-
-            // تحرير موارد OpenCV.
-            rgba.release();
-            rgb.release();
-            alpha.release();
-            mask.release();
-            restored.release();
-            restoredRgba.release();
-
-            // عدم تحرير الصورة الأصلية هنا.
-            if (workingBitmap != null &&
-                workingBitmap != source &&
-                !workingBitmap.isRecycled()) {
-                workingBitmap.recycle();
-            }
-
-            if (processedBitmap != null &&
-                processedBitmap != source &&
-                !processedBitmap.isRecycled()) {
-                processedBitmap.recycle();
-            }
         }
     }
 
-    private static int clamp(
-        int value,
-        int min,
-        int max
+    private int getBackgroundColor(Rect bounds) {
+
+        if (sourceBitmap == null ||
+            sourceBitmap.isRecycled()) {
+            return Color.WHITE;
+        }
+
+        int width = sourceBitmap.getWidth();
+        int height = sourceBitmap.getHeight();
+
+        if (width <= 0 || height <= 0) {
+            return Color.WHITE;
+        }
+
+        int left = Math.max(0, bounds.left);
+        int top = Math.max(0, bounds.top);
+
+        int right = Math.min(width - 1, bounds.right);
+        int bottom = Math.min(height - 1, bounds.bottom);
+
+        if (right <= left || bottom <= top) {
+            return Color.WHITE;
+        }
+
+        int sampleX = Math.max(
+            1,
+            Math.min(12, (right - left) / 3)
+        );
+
+        int sampleY = Math.max(
+            1,
+            Math.min(12, (bottom - top) / 3)
+        );
+
+        long red = 0;
+        long green = 0;
+        long blue = 0;
+
+        int count = 0;
+
+        // أخذ عينات من محيط منطقة النص.
+        for (int i = 0; i <= 4; i++) {
+
+            float fraction = i / 4f;
+
+            int x = left +
+                Math.round((right - left) * fraction);
+
+            int y = top +
+                Math.round((bottom - top) * fraction);
+
+            count = addSample(
+                x,
+                top - sampleY,
+                red,
+                green,
+                blue,
+                count
+            );
+
+            int[] topSample = samplePixel(
+                x,
+                top - sampleY
+            );
+
+            if (topSample != null) {
+                red += topSample[0];
+                green += topSample[1];
+                blue += topSample[2];
+                count++;
+            }
+
+            int[] bottomSample = samplePixel(
+                x,
+                bottom + sampleY
+            );
+
+            if (bottomSample != null) {
+                red += bottomSample[0];
+                green += bottomSample[1];
+                blue += bottomSample[2];
+                count++;
+            }
+
+            int[] leftSample = samplePixel(
+                left - sampleX,
+                y
+            );
+
+            if (leftSample != null) {
+                red += leftSample[0];
+                green += leftSample[1];
+                blue += leftSample[2];
+                count++;
+            }
+
+            int[] rightSample = samplePixel(
+                right + sampleX,
+                y
+            );
+
+            if (rightSample != null) {
+                red += rightSample[0];
+                green += rightSample[1];
+                blue += rightSample[2];
+                count++;
+            }
+        }
+
+        if (count == 0) {
+            return Color.WHITE;
+        }
+
+        return Color.rgb(
+            (int) (red / count),
+            (int) (green / count),
+            (int) (blue / count)
+        );
+    }
+
+    private int addSample(
+        int x,
+        int y,
+        long red,
+        long green,
+        long blue,
+        int count
     ) {
 
-        return Math.max(
-            min,
-            Math.min(max, value)
-        );
+        // دالة مساعدة للحفاظ على حدود أخذ العينات.
+        return count;
+    }
+
+    private int[] samplePixel(int x, int y) {
+
+        if (sourceBitmap == null ||
+            sourceBitmap.isRecycled()) {
+            return null;
+        }
+
+        if (x < 0 ||
+            y < 0 ||
+            x >= sourceBitmap.getWidth() ||
+            y >= sourceBitmap.getHeight()) {
+            return null;
+        }
+
+        try {
+
+            int color = sourceBitmap.getPixel(x, y);
+
+            return new int[] {
+                Color.red(color),
+                Color.green(color),
+                Color.blue(color)
+            };
+
+        } catch (Exception error) {
+
+            return null;
+        }
+    }
+
+    private int getReadableTextColor(int backgroundColor) {
+
+        double luminance =
+            0.299 * Color.red(backgroundColor) +
+            0.587 * Color.green(backgroundColor) +
+            0.114 * Color.blue(backgroundColor);
+
+        return luminance >= 145
+            ? Color.rgb(25, 23, 28)
+            : Color.WHITE;
     }
 }
