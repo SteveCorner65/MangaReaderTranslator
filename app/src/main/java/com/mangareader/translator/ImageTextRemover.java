@@ -6,11 +6,11 @@ import android.graphics.Rect;
 
 import org.opencv.android.OpenCVLoader;
 import org.opencv.android.Utils;
+import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
 import org.opencv.core.Point;
 import org.opencv.core.Scalar;
-import org.opencv.core.Core;
 import org.opencv.imgproc.Imgproc;
 import org.opencv.photo.Photo;
 
@@ -20,8 +20,11 @@ public final class ImageTextRemover {
 
     private static volatile boolean initialized = false;
 
-    // الحد الأقصى لحجم الصورة أثناء المعالجة.
+    // الحد الأقصى لعدد البكسلات أثناء معالجة الصورة.
     private static final long MAX_PROCESS_PIXELS = 3000000L;
+
+    // نصف قطر معالجة المناطق المحيطة بالنص.
+    private static final double INPAINT_RADIUS = 3.0;
 
     private ImageTextRemover() {
     }
@@ -79,15 +82,21 @@ public final class ImageTextRemover {
             );
         }
 
-        int processWidth = Math.max(
+        final int processWidth = Math.max(
             1,
             Math.round(originalWidth * scale)
         );
 
-        int processHeight = Math.max(
+        final int processHeight = Math.max(
             1,
             Math.round(originalHeight * scale)
         );
+
+        final float scaleX =
+            (float) processWidth / originalWidth;
+
+        final float scaleY =
+            (float) processHeight / originalHeight;
 
         Bitmap workingBitmap = null;
         Bitmap processedBitmap = null;
@@ -95,12 +104,14 @@ public final class ImageTextRemover {
 
         Mat rgba = new Mat();
         Mat rgb = new Mat();
+        Mat alpha = new Mat();
         Mat mask = new Mat();
         Mat restored = new Mat();
         Mat restoredRgba = new Mat();
 
         try {
 
+            // تصغير الصورة عند الحاجة لتقليل استهلاك الذاكرة.
             if (processWidth != originalWidth ||
                 processHeight != originalHeight) {
 
@@ -116,20 +127,40 @@ public final class ImageTextRemover {
                 workingBitmap = source;
             }
 
-            Utils.bitmapToMat(
-                workingBitmap,
-                rgba
-            );
+            if (workingBitmap == null ||
+                workingBitmap.isRecycled()) {
+                return null;
+            }
+
+            Utils.bitmapToMat(workingBitmap, rgba);
 
             if (rgba.empty()) {
                 return null;
             }
 
-            Imgproc.cvtColor(
-                rgba,
-                rgb,
-                Imgproc.COLOR_RGBA2RGB
-            );
+            // تحويل الصورة إلى RGB مع الاحتفاظ بقناة الشفافية.
+            if (rgba.channels() == 4) {
+
+                Imgproc.cvtColor(
+                    rgba,
+                    rgb,
+                    Imgproc.COLOR_RGBA2RGB
+                );
+
+                Core.extractChannel(
+                    rgba,
+                    alpha,
+                    3
+                );
+
+            } else if (rgba.channels() == 3) {
+
+                rgba.copyTo(rgb);
+
+            } else {
+
+                return null;
+            }
 
             mask.create(
                 processHeight,
@@ -139,15 +170,13 @@ public final class ImageTextRemover {
 
             mask.setTo(Scalar.all(0));
 
-            float scaleX =
-                (float) processWidth / originalWidth;
+            boolean hasValidRegion = false;
 
-            float scaleY =
-                (float) processHeight / originalHeight;
-
+            // رسم مناطق النص على قناع المعالجة.
             for (Rect region : textRegions) {
 
-                if (region == null || region.isEmpty()) {
+                if (region == null ||
+                    region.isEmpty()) {
                     continue;
                 }
 
@@ -161,32 +190,36 @@ public final class ImageTextRemover {
                     (int) (region.height() * 0.12f)
                 );
 
-                int left = Math.max(
-                    0,
+                int left = clamp(
                     (int) Math.floor(
-                        (region.left - paddingX) * scaleX
-                    )
-                );
-
-                int top = Math.max(
+                        (region.left - (double) paddingX) * scaleX
+                    ),
                     0,
+                    processWidth - 1
+                );
+
+                int top = clamp(
                     (int) Math.floor(
-                        (region.top - paddingY) * scaleY
-                    )
+                        (region.top - (double) paddingY) * scaleY
+                    ),
+                    0,
+                    processHeight - 1
                 );
 
-                int right = Math.min(
-                    processWidth - 1,
+                int right = clamp(
                     (int) Math.ceil(
-                        (region.right + paddingX) * scaleX
-                    )
+                        (region.right + (double) paddingX) * scaleX
+                    ),
+                    0,
+                    processWidth - 1
                 );
 
-                int bottom = Math.min(
-                    processHeight - 1,
+                int bottom = clamp(
                     (int) Math.ceil(
-                        (region.bottom + paddingY) * scaleY
-                    )
+                        (region.bottom + (double) paddingY) * scaleY
+                    ),
+                    0,
+                    processHeight - 1
                 );
 
                 if (right <= left || bottom <= top) {
@@ -200,17 +233,21 @@ public final class ImageTextRemover {
                     new Scalar(255),
                     -1
                 );
+
+                hasValidRegion = true;
             }
 
-            if (Core.countNonZero(mask) == 0) {
+            if (!hasValidRegion ||
+                Core.countNonZero(mask) == 0) {
                 return null;
             }
 
+            // إزالة النصوص باستخدام خوارزمية Telea.
             Photo.inpaint(
                 rgb,
                 mask,
                 restored,
-                3.0,
+                INPAINT_RADIUS,
                 Photo.INPAINT_TELEA
             );
 
@@ -218,11 +255,21 @@ public final class ImageTextRemover {
                 return null;
             }
 
+            // إعادة الصورة إلى صيغة RGBA.
             Imgproc.cvtColor(
                 restored,
                 restoredRgba,
                 Imgproc.COLOR_RGB2RGBA
             );
+
+            // إعادة قناة الشفافية الأصلية إن كانت موجودة.
+            if (!alpha.empty()) {
+                Core.insertChannel(
+                    alpha,
+                    restoredRgba,
+                    3
+                );
+            }
 
             processedBitmap = Bitmap.createBitmap(
                 processWidth,
@@ -235,6 +282,11 @@ public final class ImageTextRemover {
                 processedBitmap
             );
 
+            if (processedBitmap.isRecycled()) {
+                return null;
+            }
+
+            // إعادة الصورة إلى أبعادها الأصلية.
             if (processWidth == originalWidth &&
                 processHeight == originalHeight) {
 
@@ -264,12 +316,15 @@ public final class ImageTextRemover {
 
         } finally {
 
+            // تحرير موارد OpenCV.
             rgba.release();
             rgb.release();
+            alpha.release();
             mask.release();
             restored.release();
             restoredRgba.release();
 
+            // عدم تحرير الصورة الأصلية هنا.
             if (workingBitmap != null &&
                 workingBitmap != source &&
                 !workingBitmap.isRecycled()) {
@@ -282,5 +337,17 @@ public final class ImageTextRemover {
                 processedBitmap.recycle();
             }
         }
+    }
+
+    private static int clamp(
+        int value,
+        int min,
+        int max
+    ) {
+
+        return Math.max(
+            min,
+            Math.min(max, value)
+        );
     }
 }
