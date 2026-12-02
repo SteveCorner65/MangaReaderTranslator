@@ -20,17 +20,21 @@ public final class ImageTextRemover {
 
     private static volatile boolean initialized = false;
 
+    // الحد الأقصى لحجم الصورة أثناء المعالجة.
+    private static final long MAX_PROCESS_PIXELS = 3000000L;
+
     private ImageTextRemover() {
-        // Utility class.
     }
 
     public static synchronized boolean initialize() {
+
         if (initialized) {
             return true;
         }
 
         try {
             initialized = OpenCVLoader.initLocal();
+
         } catch (LinkageError | RuntimeException error) {
             initialized = false;
         }
@@ -42,11 +46,6 @@ public final class ImageTextRemover {
         return initialized;
     }
 
-    /**
-     * Attempts to remove OCR regions from a bitmap.
-     * The original bitmap is never modified.
-     * Returns null if processing fails.
-     */
     public static Bitmap removeText(
         Bitmap source,
         List<Rect> textRegions
@@ -60,16 +59,67 @@ public final class ImageTextRemover {
             return null;
         }
 
+        final int originalWidth = source.getWidth();
+        final int originalHeight = source.getHeight();
+
+        if (originalWidth <= 0 || originalHeight <= 0) {
+            return null;
+        }
+
+        long originalPixels =
+            (long) originalWidth * originalHeight;
+
+        float scale = 1.0f;
+
+        if (originalPixels > MAX_PROCESS_PIXELS) {
+
+            scale = (float) Math.sqrt(
+                (double) MAX_PROCESS_PIXELS /
+                (double) originalPixels
+            );
+        }
+
+        int processWidth = Math.max(
+            1,
+            Math.round(originalWidth * scale)
+        );
+
+        int processHeight = Math.max(
+            1,
+            Math.round(originalHeight * scale)
+        );
+
+        Bitmap workingBitmap = null;
+        Bitmap processedBitmap = null;
+        Bitmap finalBitmap = null;
+
         Mat rgba = new Mat();
         Mat rgb = new Mat();
         Mat mask = new Mat();
         Mat restored = new Mat();
         Mat restoredRgba = new Mat();
 
-        Bitmap output = null;
-
         try {
-            Utils.bitmapToMat(source, rgba);
+
+            if (processWidth != originalWidth ||
+                processHeight != originalHeight) {
+
+                workingBitmap = Bitmap.createScaledBitmap(
+                    source,
+                    processWidth,
+                    processHeight,
+                    true
+                );
+
+            } else {
+
+                workingBitmap = source;
+            }
+
+            Utils.bitmapToMat(
+                workingBitmap,
+                rgba
+            );
 
             if (rgba.empty()) {
                 return null;
@@ -82,15 +132,18 @@ public final class ImageTextRemover {
             );
 
             mask.create(
-                rgb.rows(),
-                rgb.cols(),
+                processHeight,
+                processWidth,
                 CvType.CV_8UC1
             );
 
             mask.setTo(Scalar.all(0));
 
-            int imageWidth = source.getWidth();
-            int imageHeight = source.getHeight();
+            float scaleX =
+                (float) processWidth / originalWidth;
+
+            float scaleY =
+                (float) processHeight / originalHeight;
 
             for (Rect region : textRegions) {
 
@@ -110,22 +163,30 @@ public final class ImageTextRemover {
 
                 int left = Math.max(
                     0,
-                    region.left - paddingX
+                    (int) Math.floor(
+                        (region.left - paddingX) * scaleX
+                    )
                 );
 
                 int top = Math.max(
                     0,
-                    region.top - paddingY
+                    (int) Math.floor(
+                        (region.top - paddingY) * scaleY
+                    )
                 );
 
                 int right = Math.min(
-                    imageWidth - 1,
-                    region.right + paddingX
+                    processWidth - 1,
+                    (int) Math.ceil(
+                        (region.right + paddingX) * scaleX
+                    )
                 );
 
                 int bottom = Math.min(
-                    imageHeight - 1,
-                    region.bottom + paddingY
+                    processHeight - 1,
+                    (int) Math.ceil(
+                        (region.bottom + paddingY) * scaleY
+                    )
                 );
 
                 if (right <= left || bottom <= top) {
@@ -153,30 +214,50 @@ public final class ImageTextRemover {
                 Photo.INPAINT_TELEA
             );
 
+            if (restored.empty()) {
+                return null;
+            }
+
             Imgproc.cvtColor(
                 restored,
                 restoredRgba,
                 Imgproc.COLOR_RGB2RGBA
             );
 
-            output = Bitmap.createBitmap(
-                imageWidth,
-                imageHeight,
+            processedBitmap = Bitmap.createBitmap(
+                processWidth,
+                processHeight,
                 Bitmap.Config.ARGB_8888
             );
 
             Utils.matToBitmap(
                 restoredRgba,
-                output
+                processedBitmap
             );
 
-            return output;
+            if (processWidth == originalWidth &&
+                processHeight == originalHeight) {
+
+                finalBitmap = processedBitmap;
+                processedBitmap = null;
+
+            } else {
+
+                finalBitmap = Bitmap.createScaledBitmap(
+                    processedBitmap,
+                    originalWidth,
+                    originalHeight,
+                    true
+                );
+            }
+
+            return finalBitmap;
 
         } catch (Exception | LinkageError error) {
 
-            if (output != null &&
-                !output.isRecycled()) {
-                output.recycle();
+            if (finalBitmap != null &&
+                !finalBitmap.isRecycled()) {
+                finalBitmap.recycle();
             }
 
             return null;
@@ -188,6 +269,18 @@ public final class ImageTextRemover {
             mask.release();
             restored.release();
             restoredRgba.release();
+
+            if (workingBitmap != null &&
+                workingBitmap != source &&
+                !workingBitmap.isRecycled()) {
+                workingBitmap.recycle();
+            }
+
+            if (processedBitmap != null &&
+                processedBitmap != source &&
+                !processedBitmap.isRecycled()) {
+                processedBitmap.recycle();
+            }
         }
     }
 }
