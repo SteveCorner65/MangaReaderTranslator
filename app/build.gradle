@@ -1,4 +1,3 @@
-
 plugins {
     id 'com.android.application'
 }
@@ -26,6 +25,6 @@ dependencies {
     // OCR - Korean
     implementation 'com.google.mlkit:text-recognition-korean:16.0.1'
 
-    // Offline Translation
+    // Arabic translation
     implementation 'com.google.mlkit:translate:17.0.3'
 }
